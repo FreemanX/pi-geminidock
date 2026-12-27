@@ -65,9 +65,9 @@ if "SLOW" in brief_text:
     time.sleep(1.5)
 
 if "NOISY_STDERR" in brief_text:
-    sys.stderr.write("[gemini-app-run] 模拟尾部 stderr 日志\\n")
+    sys.stderr.write("[gemini-app-run] simulated trailing stderr log\\n")
 
-res_file.write_text(f"状态: ok\\nmodel={model_val}\\ntimeout={timeout_val}\\n\\n## 结果\\nMock OK\\n\\nDONE\\n", encoding="utf-8")
+res_file.write_text(f"Status: ok\\nmodel={model_val}\\ntimeout={timeout_val}\\n\\n## Result\\nMock OK\\n\\nDONE\\n", encoding="utf-8")
 meta["status"] = "done"
 task_path.write_text(json.dumps(meta), encoding="utf-8")
 print(str(res_file))
@@ -114,7 +114,7 @@ class McpServerTests(unittest.TestCase):
         self.assertTrue({"all", "task_id"}.issubset(tools["status"]))
 
     def test_non_object_json_gets_invalid_request_and_server_survives(self) -> None:
-        """stdin 收到非对象 JSON（数组/数字/字符串/null）时回 -32600 而不是崩溃，且后续合法请求仍能响应。"""
+        """A non-object JSON payload on stdin (array/number/string/null) gets -32600 instead of a crash, and later valid requests still work."""
         mcp_script = Path(__file__).resolve().parent / "mcp_server.py"
         proc = subprocess.Popen(
             [sys.executable, str(mcp_script)],
@@ -193,10 +193,10 @@ class McpServerTests(unittest.TestCase):
         self.assertTrue(res.get("isError"))
 
     def test_status_rejects_path_traversal_task_id(self) -> None:
-        """status(task_id) 只接受 ^[A-Za-z0-9_-]+$，带路径穿越的 id 必须报无效 id 且不泄露任何文件内容。"""
+        """status(task_id) accepts only ^[A-Za-z0-9_-]+$; an id with path traversal must report an invalid id and leak no file content."""
         secret = self.tmp / "secret.txt"
         secret.write_text("TOP_SECRET_CONTENT", encoding="utf-8")
-        # tasks 目录为 <state>/tasks，../../evil.json 落在 <tmp>/evil.json，即 tasks 目录之外
+        # The tasks directory is <state>/tasks; ../../evil.json lands in <tmp>/evil.json, outside the tasks directory
         evil = self.tmp / "evil.json"
         evil.write_text(
             json.dumps({"task_id": "evil", "status": "done", "result_path": str(secret)}),
@@ -259,7 +259,7 @@ class McpServerTests(unittest.TestCase):
         time.sleep(1.8)
 
     def test_concurrent_status_not_blocked_by_long_dispatch_on_same_stdio_pipe(self) -> None:
-        """Issue #5: 同一 stdio 连接上，长时 dispatch 等待期间发来的 status 必须立即返回而不排队阻塞。"""
+        """Issue #5: on the same stdio connection, a status sent while a long dispatch is waiting must return immediately without queueing behind it."""
         mcp_script = Path(__file__).resolve().parent / "mcp_server.py"
         env = os.environ.copy()
         env["GEMINI_APP_RUN_BIN"] = str(self.mock_bin)
@@ -325,7 +325,7 @@ class McpServerTests(unittest.TestCase):
             second_msg = json.loads(proc.stdout.readline())
             t_second = time.monotonic() - t0
 
-            # status (id=3) 必须抢在 1.5s 的 dispatch (id=2) 完成前返回
+            # status (id=3) must return before the 1.5s dispatch (id=2) finishes
             self.assertEqual(first_msg["id"], 3, (first_msg, second_msg))
             self.assertLess(t_first, 0.8, f"status took too long: {t_first:.2f}s")
             self.assertEqual(second_msg["id"], 2)
@@ -343,7 +343,7 @@ class McpServerTests(unittest.TestCase):
                     s.close()
 
     def test_status_marks_dead_pid_as_exited(self) -> None:
-        # 使用已退出子进程 PID 模拟后台轮询进程异常中止
+        # Use the PID of an exited subprocess to simulate the background polling process dying unexpectedly
         dead_proc = subprocess.Popen([sys.executable, "-c", "pass"])
         dead_proc.wait(timeout=5)
         task_path = self.state_dir / "tasks" / f"T-dead-{dead_proc.pid}.json"
@@ -363,10 +363,10 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse(res.get("isError"), res)
         data = json.loads(res["content"][0]["text"])
         self.assertEqual(data["status"], "exited")
-        self.assertIn("异常退出", data["error"])
+        self.assertIn("exited unexpectedly", data["error"])
 
     def test_null_optional_params_and_missing_required_params(self) -> None:
-        # 可选参数显式传 null 时应回退默认值而非抛 TypeError；status(task_id=null) 应走全量状态而非搜 "None"
+        # Explicit null for an optional parameter must fall back to the default rather than raise TypeError; status(task_id=null) must take the full-status path, not search for "None"
         resp_ok = mcp_server.handle_request(
             {
                 "jsonrpc": "2.0",
@@ -402,7 +402,7 @@ class McpServerTests(unittest.TestCase):
         self.assertFalse(st_null["result"].get("isError"), st_null)
         self.assertIn("mock status ok", st_null["result"]["content"][0]["text"])
 
-        # 缺失必填参数应返回 JSON-RPC -32602 Invalid params，而不是 -32603 KeyError
+        # A missing required parameter must return JSON-RPC -32602 Invalid params, not -32603 KeyError
         bad_req = mcp_server.handle_request(
             {
                 "jsonrpc": "2.0",

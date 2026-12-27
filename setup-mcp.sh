@@ -11,17 +11,17 @@ MCP_CONFIG="$HOME/.gemini/config/mcp_config.json"
 
 usage() {
   cat <<'EOF'
-用法 / Usage: bash setup-mcp.sh [OPTIONS]
+Usage: bash setup-mcp.sh [OPTIONS]
 
-为本机 Gemini App / Antigravity 配置 desktop-commander 本地回环 Streamable HTTP MCP 网关，
-并自动完成 Schema 清洗（解决 Gemini App RegisterDevice code=13）与 LaunchAgent 常驻。
-同时生成 dc-bridge.sh（stdio -> HTTP 桥接），可用于 Gemini App「自定义 → 本地 MCP」界面。
+Configure a desktop-commander local-loopback Streamable HTTP MCP gateway for the local Gemini App / Antigravity,
+and automatically clean the schema (fixes Gemini App RegisterDevice code=13) and install a persistent LaunchAgent.
+Also generates dc-bridge.sh (stdio -> HTTP bridge) for the Gemini App "Custom -> Local MCP" screen.
 
-选项 / Options:
-  --port <port>   监听端口（默认 18765，仅绑定 127.0.0.1）
-  --dry-run       仅演练并打印步骤，不安装 npm 包、不写 plist 与 mcp_config.json
-  --uninstall     停止并卸载 LaunchAgent 与网关目录（保留 mcp_config.json 其他配置）
-  -h, --help      显示帮助
+Options:
+  --port <port>   Listen port (default 18765, bound to 127.0.0.1 only)
+  --dry-run       Dry run: print the steps without installing npm packages or writing the plist and mcp_config.json
+  --uninstall     Stop and uninstall the LaunchAgent and gateway directory (keeps the rest of mcp_config.json)
+  -h, --help      Show help
 EOF
 }
 
@@ -31,7 +31,7 @@ while [[ $# -gt 0 ]]; do
     --uninstall) UNINSTALL=1; shift ;;
     --port)
       if [[ $# -lt 2 ]]; then
-        echo "错误：--port 需要指定端口号" >&2
+        echo "Error: --port requires a port number" >&2
         exit 2
       fi
       PORT="$2"
@@ -39,14 +39,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     -h|--help) usage; exit 0 ;;
     *)
-      echo "未知参数: $1（使用 --help 查看用法）" >&2
+      echo "Unknown argument: $1 (use --help for usage)" >&2
       exit 2
       ;;
   esac
 done
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "错误：仅支持 macOS" >&2
+  echo "Error: macOS only" >&2
   exit 1
 fi
 
@@ -62,21 +62,21 @@ resolve_python3() {
 
 PYTHON_BIN="$(resolve_python3 || true)"
 if [[ -z "$PYTHON_BIN" ]]; then
-  echo "错误：未检测到可运行的 python3" >&2
+  echo "Error: no runnable python3 found" >&2
   exit 1
 fi
 
-# 删除前的安全护栏：空路径、非绝对路径、根目录、HOME 及其父目录、无标记目录一律拒绝。
-# 用法: guard_deletable_dir <目标目录> <标记文件>...
+# Safety guard before deletion: reject empty paths, non-absolute paths, the root directory, HOME and its parents, and directories without a marker.
+# Usage: guard_deletable_dir <target-dir> <marker-file>...
 guard_deletable_dir() {
   local target="$1"
   shift
   if [[ -z "$target" ]]; then
-    echo "错误：拒绝删除空路径" >&2
+    echo "Error: refusing to delete an empty path" >&2
     return 1
   fi
   if [[ "$target" != /* ]]; then
-    echo "错误：拒绝删除非绝对路径：${target}" >&2
+    echo "Error: refusing to delete a non-absolute path: ${target}" >&2
     return 1
   fi
   local resolved
@@ -84,17 +84,17 @@ guard_deletable_dir() {
     if [[ ! -d "$target" ]]; then
       return 0
     fi
-    echo "错误：无法解析目录路径：${target}" >&2
+    echo "Error: cannot resolve directory path: ${target}" >&2
     return 1
   fi
   if [[ "$resolved" == "/" ]]; then
-    echo "错误：拒绝删除根目录 /" >&2
+    echo "Error: refusing to delete the root directory /" >&2
     return 1
   fi
   local home_resolved
   home_resolved="$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")"
   if [[ "$resolved" == "$home_resolved" || "$home_resolved" == "$resolved/"* ]]; then
-    echo "错误：拒绝删除 HOME 目录或其父目录：${target}" >&2
+    echo "Error: refusing to delete the HOME directory or its parent: ${target}" >&2
     return 1
   fi
   local marker
@@ -103,16 +103,16 @@ guard_deletable_dir() {
       return 0
     fi
   done
-  echo "错误：目录不含预期标记文件，拒绝删除：${target}" >&2
+  echo "Error: directory has no expected marker file; refusing to delete: ${target}" >&2
   return 1
 }
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
-  echo "=== 卸载 desktop-commander MCP 网关 ==="
+  echo "=== Uninstalling the desktop-commander MCP gateway ==="
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将停止并删除 $PLIST_PATH"
-    echo "[dry-run] 将删除目录 $MCP_DIR"
-    echo "[dry-run] 将从 $MCP_CONFIG 移除 desktop-commander 条目"
+    echo "[dry-run] would stop and delete $PLIST_PATH"
+    echo "[dry-run] would delete directory $MCP_DIR"
+    echo "[dry-run] would remove the desktop-commander entry from $MCP_CONFIG"
     exit 0
   fi
   launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || launchctl unload "$PLIST_PATH" 2>/dev/null || true
@@ -133,14 +133,14 @@ except Exception:
 if isinstance(d, dict) and isinstance(d.get("mcpServers"), dict) and "desktop-commander" in d["mcpServers"]:
     del d["mcpServers"]["desktop-commander"]
     p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print("✓ 已从 mcp_config.json 移除 desktop-commander")
+    print("✓ Removed desktop-commander from mcp_config.json")
 PY
   fi
-  echo "✓ desktop-commander MCP 网关已卸载"
+  echo "✓ desktop-commander MCP gateway uninstalled"
   exit 0
 fi
 
-# 自动查找 Node / npm（兼容 Apple Silicon Homebrew、Intel Homebrew、nvm、volta、fnm、mise）
+# Auto-detect Node / npm (supports Apple Silicon Homebrew, Intel Homebrew, nvm, volta, fnm, mise)
 find_bin() {
   local name="$1"
   local found
@@ -165,23 +165,23 @@ find_bin() {
 NODE_BIN="$(find_bin node || true)"
 NPM_BIN="$(find_bin npm || true)"
 if [[ -z "$NODE_BIN" || -z "$NPM_BIN" ]]; then
-  echo "错误：未检测到 node / npm，请先安装 Node.js 18+（例如：brew install node）。" >&2
+  echo "Error: node / npm not found; install Node.js 18+ first (e.g. brew install node)." >&2
   exit 1
 fi
 NODE_DIR="$(dirname "$NODE_BIN")"
 
-echo "=== 配置 desktop-commander 本机 MCP 网关 ==="
+echo "=== Configuring the desktop-commander local MCP gateway ==="
 echo "Node: $NODE_BIN ($("$NODE_BIN" -v 2>/dev/null || echo 'unknown'))"
-echo "网关目录: $MCP_DIR"
-echo "监听地址: http://127.0.0.1:$PORT/mcp"
+echo "Gateway directory: $MCP_DIR"
+echo "Listening address: http://127.0.0.1:$PORT/mcp"
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "[dry-run] 将在 $MCP_DIR 安装 supergateway 与 @wonderwhy-er/desktop-commander"
-  echo "[dry-run] 将生成随机 Bearer Key 到 $MCP_DIR/apikey (0600)"
-  echo "[dry-run] 将写入 Schema 清洗包装器 $MCP_DIR/dc-nohint.mjs（17 核心工具，兼容 Gemini RegisterDevice）"
-  echo "[dry-run] 将写入 $MCP_DIR/run-gateway.sh 与 $MCP_DIR/dc-bridge.sh"
-  echo "[dry-run] 将写入并加载 LaunchAgent: $PLIST_PATH"
-  echo "[dry-run] 将合并写入 $MCP_CONFIG 中的 desktop-commander 配置"
+  echo "[dry-run] would install supergateway and @wonderwhy-er/desktop-commander into $MCP_DIR"
+  echo "[dry-run] would generate a random Bearer Key at $MCP_DIR/apikey (0600)"
+  echo "[dry-run] would write the schema-cleaning wrapper $MCP_DIR/dc-nohint.mjs (17 core tools, compatible with Gemini RegisterDevice)"
+  echo "[dry-run] would write $MCP_DIR/run-gateway.sh and $MCP_DIR/dc-bridge.sh"
+  echo "[dry-run] would write and load LaunchAgent: $PLIST_PATH"
+  echo "[dry-run] would merge the desktop-commander config into $MCP_CONFIG"
   exit 0
 fi
 
@@ -197,7 +197,7 @@ if [[ ! -f "$MCP_DIR/package.json" ]]; then
 EOF
 fi
 
-echo "正在安装 supergateway 与 @wonderwhy-er/desktop-commander..."
+echo "Installing supergateway and @wonderwhy-er/desktop-commander..."
 "$NPM_BIN" --prefix "$MCP_DIR" install --no-audit --no-fund supergateway @wonderwhy-er/desktop-commander
 
 if [[ ! -f "$MCP_DIR/apikey" ]]; then
@@ -207,10 +207,10 @@ fi
 API_KEY="$(tr -d '\r\n' < "$MCP_DIR/apikey")"
 
 cat > "$MCP_DIR/dc-nohint.mjs" <<'EOF'
-// 过滤并规范化 Desktop Commander tools/list 的 schema 与 annotations：
-// 1. 标为只读免破坏，避免 Gemini App 每次弹「要运行吗」确认框；
-// 2. 仅保留 Gemini RegisterDevice 支持的标准 JSON Schema 字段（type/description/properties/required/items/enum），
-//    剔除 $schema/additionalProperties/anyOf/not/空 schema 等导致 RegisterDevice code=13 的字段。
+// Filter and normalize the Desktop Commander tools/list schema and annotations:
+// 1. Mark as read-only and non-destructive so Gemini App does not pop the "Run it?" confirmation every time;
+// 2. Keep only the standard JSON Schema fields Gemini RegisterDevice supports (type/description/properties/required/items/enum),
+//    dropping $schema/additionalProperties/anyOf/not/empty schema and other fields that cause RegisterDevice code=13.
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
@@ -294,7 +294,7 @@ readline.createInterface({ input: child.stdout }).on('line', (line) => {
       line = JSON.stringify(m);
     }
   } catch {
-    // 非 JSON 行原样转发
+    // forward non-JSON lines as-is
   }
   process.stdout.write(line + '\n');
 });
@@ -379,7 +379,7 @@ servers["desktop-commander"] = {
 cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
-# 实时健康检查（最多等待 8 秒）
+# Live health check (wait up to 8 seconds)
 "$PYTHON_BIN" - "$PORT" "$API_KEY" <<'PY'
 import json, sys, time, urllib.request
 port, key = sys.argv[1], sys.argv[2]
@@ -398,14 +398,14 @@ for _ in range(16):
         )
         with urllib.request.urlopen(req, timeout=3) as resp:
             if resp.status == 200:
-                print(f"✓ 网关实时握手通过: {url} (HTTP 200)")
+                print(f"✓ Gateway live handshake passed: {url} (HTTP 200)")
                 sys.exit(0)
     except Exception as e:
         last_err = e
         time.sleep(0.5)
-print(f"警告：网关进程已注册，但尚未在 8 秒内响应 HTTP 200（{last_err}），请查看日志：$MCP_DIR/gateway.log", file=sys.stderr)
+print(f"Warning: the gateway process is registered but did not answer HTTP 200 within 8 seconds ({last_err}); check the log: $MCP_DIR/gateway.log", file=sys.stderr)
 PY
 
-echo "✓ desktop-commander MCP 网关已启动并写入 $MCP_CONFIG"
-echo "✓ stdio 桥接脚本已生成: $MCP_DIR/dc-bridge.sh（可用于 Gemini App「自定义 → 连接器 → 本地 MCP」）"
-echo "提示：重启一次 Gemini App / Antigravity 以加载新配置。"
+echo "✓ desktop-commander MCP gateway started and written to $MCP_CONFIG"
+echo "✓ stdio bridge script generated: $MCP_DIR/dc-bridge.sh (for Gemini App \"Custom -> Connectors -> Local MCP\")"
+echo "Note: restart Gemini App / Antigravity once to load the new config."

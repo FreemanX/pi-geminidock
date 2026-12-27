@@ -12,14 +12,14 @@ import time
 from pathlib import Path
 
 
-STOP_MESSAGE = 'Gemini App 出问题,已停工;修好后再重派'
-UNMOUNTED_MESSAGE = 'Gemini App 没连这个目录,请先在设置中关联父目录'
+STOP_MESSAGE = 'Gemini App failed; work is paused. Re-dispatch after it is fixed'
+UNMOUNTED_MESSAGE = 'Gemini App is not connected to this directory; link the parent directory in settings first'
 PAUSE_FILE = 'gemini-app-paused'
-# 依据: 任务书规定同类问题半小时内不重复告警。
-FAILURE_STREAK = 3  # 依据: 池内最近三件同类失败即停派。
-STORE_WORDS = re.compile(r'写店|(?!上店(?:工具|代码|测试))上店|写回店|改价|(?<![/{,])tts_cli|店铺接口', re.I)
-# 依据: 沿用派前检查对否定短语的 20 字匹配边界。
-NEGATED = re.compile(r'(?:⛔|禁止|禁|不许|不要|不能|别|勿)[^。；，,\n]{0,20}')
+# Basis: the task spec says do not repeat an alert for the same problem within half an hour.
+FAILURE_STREAK = 3  # Basis: three recent same-type failures in the pool stop dispatch.
+STORE_WORDS = re.compile(r'write.?store|store write|write back to store|change price|(?<![/{,])tts_cli|store interface', re.I)
+# Basis: reuse the 20-character match boundary for negated phrases from the pre-dispatch check.
+NEGATED = re.compile(r'(?:⛔|forbid|do not|dont|must not|cannot|never)[^.;,!\n]{0,20}')
 
 
 def read_text(path):
@@ -116,9 +116,9 @@ def writes_summary(brief, result, events):
     if not STORE_WORDS.search(NEGATED.sub('', brief)):
         return ''
     evidence = []
-    heading = re.compile(r'^\s*(?:#+\s*)?(?:\*\*)?(?:已完成的写入|已经写出去的|已写入|已完成写入)(?:\*\*)?\s*[:：]?\s*(.*)$')
-    completed = re.compile(r'(?:已(?:成功)?(?:创建|发布|上架|写入|写回|更新|改价|提交|新增)|(?:创建|发布|上架|写入|改价)成功)')
-    unrelated = re.compile(r'^(?:无|暂无|未|没有|待|尚未|否|计划)(?:$|[\s，。:：]|[^\d])')
+    heading = re.compile(r'^\s*(?:#+\s*)?(?:\*\*)?(?:Completed writes|Writes completed|Written|Completed writing)(?:\*\*)?\s*[:]?\s*(.*)$')
+    completed = re.compile(r'(?:successfully (?:created|published|listed|wrote|wrote back|updated|repriced|submitted|added)|(?:created|published|listed|wrote|repriced) successfully)')
+    unrelated = re.compile(r'^(?:none|nothing|not|no|pending|not yet|n/a|planned)(?:$|[\s.,:]|[^\d])')
     for source in [result] + [
         str(item.get(key) or '') for event in events
         if event.get('type') == 'item.completed'
@@ -133,14 +133,14 @@ def writes_summary(brief, result, events):
             if match:
                 in_section = True
                 line = match[1].strip()
-            elif line.startswith('#') or re.match(r'^(?:验收|没做到的|状态)\s*[:：]', line):
+            elif line.startswith('#') or re.match(r'^(?:acceptance|not done|status)\s*[:]', line):
                 in_section = False
             entry = line.lstrip('-* ').strip()
             if (entry and entry != 'DONE' and (in_section or completed.search(entry))
                     and not unrelated.match(entry) and entry not in evidence):
                 evidence.append(entry)
-    body = '\n'.join(f'- {line}' for line in evidence) or '未核到写入,请先现查店里'
-    return '## 已完成的写入\n' + body + '\n\n'
+    body = '\n'.join(f'- {line}' for line in evidence) or 'No writes verified; check the store directly first'
+    return '## Completed writes\n' + body + '\n\n'
 
 
 def register_outcome(run, failure, route, directory):
@@ -154,7 +154,7 @@ def register_outcome(run, failure, route, directory):
         fcntl.flock(lock, fcntl.LOCK_EX)
         records = read_json(ledger)
         recent = records.get('recent', [])
-        # 删除停工开关表示一次修复；旧连败不计入修复后的新一轮。
+        # Removing the pause switch means a fix; old losses do not count toward the new round after a fix.
         if records.get('paused') and not pause.exists():
             recent = []
             records['paused'] = False
@@ -166,5 +166,5 @@ def register_outcome(run, failure, route, directory):
                 write_json(pause, {'reason': failure, 'at': datetime.datetime.now().astimezone().isoformat()})
             records['paused'] = True
         if failure and failure != 'paused':
-            print(f'Gemini App 异常记录 · {run} · 类型 {failure} · 目录 {directory}', file=sys.stderr)
+            print(f'Gemini App failure record · {run} · type {failure} · dir {directory}', file=sys.stderr)
         write_json(ledger, records)

@@ -13,25 +13,25 @@ fail() { FAIL=$((FAIL+1)); printf "  [FAIL] %s\n" "$1"; }
 info() { printf "  [INFO] %s\n" "$1"; }
 
 echo "================================================================"
-echo "  GeminiDock 环境检查 (doctor)"
+echo "  GeminiDock environment check (doctor)"
 echo "================================================================"
 
 echo ""
-echo "1. 系统与运行环境"
+echo "1. System and runtime environment"
 OS_NAME="$(uname -s)"
 ARCH_NAME="$(uname -m)"
 if [[ "$OS_NAME" == "Darwin" ]]; then
   MACOS_VER="$(sw_vers -productVersion 2>/dev/null || echo 'unknown')"
   MACOS_MAJOR="${MACOS_VER%%.*}"
   if [[ "$ARCH_NAME" != "arm64" ]]; then
-    fail "检测到 Intel (${ARCH_NAME}) Mac：官方 /Applications/Gemini.app 仅支持 Apple Silicon (arm64)"
+    fail "Intel (${ARCH_NAME}) Mac detected: the official /Applications/Gemini.app supports Apple Silicon (arm64) only"
   elif [[ "$MACOS_MAJOR" =~ ^[0-9]+$ && "$MACOS_MAJOR" -lt 15 ]]; then
-    fail "当前 macOS ${MACOS_VER} 低于 15.0：官方 /Applications/Gemini.app 最低要求 macOS 15 (Sequoia)"
+    fail "current macOS ${MACOS_VER} is below 15.0: the official /Applications/Gemini.app requires macOS 15 (Sequoia)"
   else
     ok "macOS ${MACOS_VER} (${ARCH_NAME})"
   fi
 else
-  fail "非 macOS 系统 (${OS_NAME})"
+  fail "non-macOS system (${OS_NAME})"
 fi
 
 if command -v python3 >/dev/null 2>&1; then
@@ -39,70 +39,70 @@ if command -v python3 >/dev/null 2>&1; then
   PY_VER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")')"
   ok "Python ${PY_VER} (${PY_BIN})"
 else
-  fail "未找到 python3"
+  fail "python3 not found"
 fi
 
 if command -v swiftc >/dev/null 2>&1; then
-  ok "swiftc 可用 ($(swiftc --version 2>&1 | head -n 1))"
+  ok "swiftc available ($(swiftc --version 2>&1 | head -n 1))"
 else
-  warn "未检测到 swiftc（建议运行 xcode-select --install 以便本机编译避开 Gatekeeper 拦截）"
+  warn "swiftc not found (run xcode-select --install to build locally and avoid Gatekeeper blocks)"
 fi
 
 echo ""
-echo "2. 安装目录与二进制完整性"
+echo "2. Install directory and binary integrity"
 if [[ -x "$INSTALL_DIR/gemini-app-run" ]]; then
-  ok "主入口就绪: $INSTALL_DIR/gemini-app-run"
+  ok "main entry point ready: $INSTALL_DIR/gemini-app-run"
 else
-  fail "未安装 $INSTALL_DIR/gemini-app-run（请先运行 bash install.sh）"
+  fail "$INSTALL_DIR/gemini-app-run is not installed (run bash install.sh first)"
 fi
 
 if [[ -L "$HOME/.local/bin/geminidock" && -L "$HOME/.local/bin/gemini-app-run" ]]; then
-  ok "CLI 软链就绪: geminidock & gemini-app-run (~/.local/bin)"
+  ok "CLI symlinks ready: geminidock & gemini-app-run (~/.local/bin)"
 elif [[ -L "$HOME/.local/bin/gemini-app-run" ]]; then
-  ok "CLI 软链就绪: $HOME/.local/bin/gemini-app-run"
+  ok "CLI symlink ready: $HOME/.local/bin/gemini-app-run"
 else
-  warn "缺少软链 $HOME/.local/bin/geminidock / gemini-app-run"
+  warn "missing symlinks $HOME/.local/bin/geminidock / gemini-app-run"
 fi
 
 if [[ ":$PATH:" == *":$HOME/.local/bin:"* ]]; then
-  ok "\$HOME/.local/bin 已在 PATH 中"
+  ok "\$HOME/.local/bin is on PATH"
 else
-  warn "\$HOME/.local/bin 不在当前 PATH 中"
+  warn "\$HOME/.local/bin is not on the current PATH"
 fi
 
 HELPER_BIN="$INSTALL_DIR/gemini-ax-helper"
 if [[ -x "$HELPER_BIN" ]]; then
   ARCHS="$(lipo -archs "$HELPER_BIN" 2>/dev/null || echo 'unknown')"
   if [[ "$ARCHS" == *"$ARCH_NAME"* ]]; then
-    ok "gemini-ax-helper 架构匹配 (${ARCHS})"
+    ok "gemini-ax-helper architecture matches (${ARCHS})"
   else
-    fail "gemini-ax-helper 架构 (${ARCHS}) 与当前 Mac (${ARCH_NAME}) 不匹配，请运行 bash install.sh 重编"
+    fail "gemini-ax-helper architecture (${ARCHS}) does not match the current Mac (${ARCH_NAME}); run bash install.sh to rebuild"
   fi
   if xattr -p com.apple.quarantine "$HELPER_BIN" >/dev/null 2>&1; then
-    warn "gemini-ax-helper 带有 com.apple.quarantine 隔离标记，可能触发 Gatekeeper 拦截（建议用 swiftc 重跑 bash install.sh）"
+    warn "gemini-ax-helper has the com.apple.quarantine flag and may trigger a Gatekeeper block (rerun bash install.sh with swiftc)"
   else
-    ok "gemini-ax-helper 无 Gatekeeper 隔离标记"
+    ok "gemini-ax-helper has no Gatekeeper quarantine flag"
   fi
 else
-  fail "缺少 $HELPER_BIN"
+  fail "missing $HELPER_BIN"
 fi
 
 echo ""
-echo "3. Gemini.app 状态"
+echo "3. Gemini.app status"
 if [[ -d "/Applications/Gemini.app" ]]; then
   GVER="$(defaults read /Applications/Gemini.app/Contents/Info.plist CFBundleShortVersionString 2>/dev/null || echo 'unknown')"
-  ok "/Applications/Gemini.app 已安装 (v${GVER})"
+  ok "/Applications/Gemini.app installed (v${GVER})"
   if pgrep -x "Gemini" >/dev/null 2>&1; then
-    ok "Gemini.app 正在运行"
+    ok "Gemini.app is running"
   else
-    warn "Gemini.app 当前未运行（首次派活会自动后台拉起，也可手动先打开）"
+    warn "Gemini.app is not running (the first dispatch starts it in the background; you can also open it manually)"
   fi
 else
-  fail "未找到 /Applications/Gemini.app"
+  fail "/Applications/Gemini.app not found"
 fi
 
 echo ""
-echo "4. macOS 辅助功能权限 (TCC) 与宿主进程识别"
+echo "4. macOS Accessibility permission (TCC) and host-process detection"
 HOST_CHAIN=""
 p=$$
 while [[ "$p" -gt 1 ]] 2>/dev/null; do
@@ -114,7 +114,7 @@ while [[ "$p" -gt 1 ]] 2>/dev/null; do
   p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ' || echo 1)"
 done
 if [[ -n "$HOST_CHAIN" ]]; then
-  ok "检测到当前宿主应用: ${HOST_CHAIN}"
+  ok "detected current host app: ${HOST_CHAIN}"
 fi
 
 if [[ -x "$HELPER_BIN" ]]; then
@@ -123,20 +123,20 @@ if [[ -x "$HELPER_BIN" ]]; then
   CHECK_RC=$?
   set -e
   if [[ "${CHECK_RC}" -eq 0 ]]; then
-    ok "辅助功能权限与 Gemini.app 状态自检通过"
+    ok "Accessibility permission and Gemini.app status self-check passed"
   else
-    fail "gemini-app-run check 返回退出码 ${CHECK_RC}"
-    echo "         详情: $(echo "$CHECK_OUT" | head -n 2 | tr '\n' ' ')"
+    fail "gemini-app-run check returned exit code ${CHECK_RC}"
+    echo "         Details: $(echo "$CHECK_OUT" | head -n 2 | tr '\n' ' ')"
     if [[ "${CHECK_RC}" -eq 10 ]]; then
-      echo "         修复：打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 ${HOST_CHAIN:-当前终端/宿主应用} 与 $HELPER_BIN"
-      echo "               macOS 27.3+ 请同时检查「系统与 App 保护覆盖」分组（支持仅限定授权给 Gemini.app）。"
-      echo "               若应用曾升级版本且开关已亮，请先「-」删除后重新「+」添加。"
+      echo "         Fix: open System Settings -> Privacy & Security -> Accessibility and check ${HOST_CHAIN:-the current terminal/host app} and $HELPER_BIN"
+      echo "               On macOS 27.3+, also check the \"System and App Protection Overrides\" group (it supports scoping the grant to Gemini.app only)."
+      echo "               If an app was upgraded and the toggle is already on, click \"-\" to remove it, then \"+\" to add it again."
     fi
   fi
 fi
 
 echo ""
-echo "5. 已连接文件夹与会话复用池"
+echo "5. Linked folders and session reuse pool"
 if [[ -x "$HELPER_BIN" ]]; then
   MOUNT_JSON="$("$HELPER_BIN" resolve-mount --dir "$HOME" 2>/dev/null || true)"
   python3 - "$MOUNT_JSON" <<'PY' || true
@@ -144,50 +144,50 @@ import json, sys
 try:
     d = json.loads(sys.argv[1])
 except Exception:
-    print("  [WARN] 无法解析 Gemini.app 已连接文件夹")
+    print("  [WARN] cannot parse Gemini.app linked folders")
     sys.exit(0)
 folders = d.get("connected_folders") or []
 alias = d.get("active_user_alias") or ""
-acct_tag = f"（账号 {alias}）" if alias else ""
+acct_tag = f" (account {alias})" if alias else ""
 if folders:
-    print(f"  [OK]   Gemini.app{acct_tag} 已连接 {len(folders)} 个目录: {', '.join(folders)}")
+    print(f"  [OK]   Gemini.app{acct_tag} has {len(folders)} linked directories: {', '.join(folders)}")
 else:
-    print(f"  [WARN] Gemini.app{acct_tag} 尚未连接任何项目父目录（请在 Gemini App「设置 → 任务 → 关联的文件夹」添加）")
+    print(f"  [WARN] Gemini.app{acct_tag} has no project parent directory linked (add one in Gemini App under Settings -> Tasks -> Linked folders)")
 PY
 fi
 
 if [[ -x "$INSTALL_DIR/gemini-app-run" ]]; then
   POOL_OUT="$("$INSTALL_DIR/gemini-app-run" pool-status 2>&1 || true)"
-  if [[ "$POOL_OUT" == *"状态=idle"* ]]; then
-    IDLE_CNT="$(echo "$POOL_OUT" | grep -c "状态=idle" || true)"
-    ok "会话复用池存在 ${IDLE_CNT} 个空闲槽位"
+  if [[ "$POOL_OUT" == *"status=idle"* ]]; then
+    IDLE_CNT="$(echo "$POOL_OUT" | grep -c "status=idle" || true)"
+    ok "session reuse pool has ${IDLE_CNT} idle slots"
   else
-    warn "会话复用池暂无空闲槽位（运行 gemini-app-run prepare-pool --dir <已连父目录> --count 2）"
+    warn "session reuse pool has no idle slots (run gemini-app-run prepare-pool --dir <linked-parent-dir> --count 2)"
   fi
 fi
 
 echo ""
-echo "6. 宿主 Agent 集成与 MCP 握手实测"
+echo "6. Host Agent integration and live MCP handshake"
 if [[ -f "$HOME/.gemini/config/mcp_config.json" ]] && grep -q '"gemini-app"' "$HOME/.gemini/config/mcp_config.json"; then
-  ok "Antigravity MCP 已配置 (~/.gemini/config/mcp_config.json)"
+  ok "Antigravity MCP configured (~/.gemini/config/mcp_config.json)"
 else
-  warn "Antigravity MCP 未配置（运行 bash scripts/setup-agent.sh --agent antigravity）"
+  warn "Antigravity MCP not configured (run bash scripts/setup-agent.sh --agent antigravity)"
 fi
 
 if [[ -f "$HOME/.agents/skills/gemini-app/SKILL.md" ]]; then
-  ok "通用 Skill 已安装 (~/.agents/skills/gemini-app/SKILL.md)"
+  ok "generic Skill installed (~/.agents/skills/gemini-app/SKILL.md)"
 else
-  warn "通用 Skill 未安装"
+  warn "generic Skill not installed"
 fi
 
 if [[ -d "$HOME/.gemini/config/skills/gemini-app" ]]; then
-  warn "检测到 ~/.gemini/config/skills/gemini-app（可能导致 Gemini App 误读，建议移至 ~/.agents/skills/gemini-app）"
+  warn "found ~/.gemini/config/skills/gemini-app (may be misread by Gemini App; move it to ~/.agents/skills/gemini-app)"
 fi
 
 if [[ -f "$HOME/.codex/config.toml" ]] && grep -q '\[mcp_servers\.gemini-app\]' "$HOME/.codex/config.toml"; then
-  ok "Codex MCP 已配置 (~/.codex/config.toml)"
+  ok "Codex MCP configured (~/.codex/config.toml)"
 else
-  warn "Codex MCP 未配置（运行 bash scripts/setup-agent.sh --agent codex）"
+  warn "Codex MCP not configured (run bash scripts/setup-agent.sh --agent codex)"
 fi
 
 if [[ -f "$INSTALL_DIR/mcp_server.py" ]]; then
@@ -209,16 +209,16 @@ PY
   MCP_RC=$?
   set -e
   if [[ "${MCP_RC}" -eq 0 ]]; then
-    ok "mcp_server.py stdio 握手通过，暴露工具: ${MCP_TEST}"
+    ok "mcp_server.py stdio handshake passed, tools exposed: ${MCP_TEST}"
   else
-    fail "mcp_server.py 握手失败: ${MCP_TEST}"
+    fail "mcp_server.py handshake failed: ${MCP_TEST}"
   fi
 fi
 
 echo ""
-echo "7. 可选联网网关 (desktop-commander)"
+echo "7. Optional network gateway (desktop-commander)"
 if launchctl list "com.gemini-app.mcp-gateway" >/dev/null 2>&1; then
-  ok "LaunchAgent com.gemini-app.mcp-gateway 运行中"
+  ok "LaunchAgent com.gemini-app.mcp-gateway is running"
   KEY_FILE="$INSTALL_DIR/mcp-gateway/apikey"
   if [[ -f "$KEY_FILE" ]]; then
     KEY="$(tr -d '\r\n' < "$KEY_FILE")"
@@ -234,41 +234,41 @@ with urllib.request.urlopen(req, timeout=5) as r:
     assert r.status == 200
 PY
     then
-      ok "desktop-commander HTTP 网关 127.0.0.1:${PORT}/mcp 握手通过 (HTTP 200)"
+      ok "desktop-commander HTTP gateway 127.0.0.1:${PORT}/mcp handshake passed (HTTP 200)"
     else
-      warn "desktop-commander 网关端口 127.0.0.1:${PORT} 未响应 HTTP 200"
+      warn "desktop-commander gateway port 127.0.0.1:${PORT} did not answer HTTP 200"
     fi
   fi
   if [[ -x "$INSTALL_DIR/mcp-gateway/dc-bridge.sh" ]]; then
-    ok "Gemini App 本地 MCP stdio 桥接就绪: $INSTALL_DIR/mcp-gateway/dc-bridge.sh"
+    ok "Gemini App local MCP stdio bridge ready: $INSTALL_DIR/mcp-gateway/dc-bridge.sh"
   fi
 else
-  warn "未安装可选 desktop-commander 网关（如需宿主机联网命令可运行 bash setup-mcp.sh）"
+  warn "optional desktop-commander gateway not installed (run bash setup-mcp.sh for host network commands)"
 fi
 
 echo ""
-echo "8. 可选 Colab GPU 扩展 (无头 google-colab-cli + 浏览器 colab-mcp)"
+echo "8. Optional Colab GPU extension (headless google-colab-cli + browser colab-mcp)"
 COLAB_CLI="$INSTALL_DIR/colab-mcp/.cli-venv/bin/colab"
 COLAB_BIN="$INSTALL_DIR/colab-mcp/.venv/bin/colab-mcp"
 COLAB_BRIDGE="$INSTALL_DIR/colab_mcp_bridge.py"
 if [[ ( -x "$COLAB_CLI" || -x "$COLAB_BIN" ) && -f "$COLAB_BRIDGE" ]]; then
   if [[ -x "$COLAB_CLI" ]]; then
     CLI_VER="$("$COLAB_CLI" version 2>/dev/null | head -n 1 || echo 'ok')"
-    ok "无头 google-colab-cli 运行时就绪: $COLAB_CLI (${CLI_VER})"
+    ok "headless google-colab-cli runtime ready: $COLAB_CLI (${CLI_VER})"
   else
-    warn "未安装无头 google-colab-cli（运行 bash setup-colab.sh 升级即可启用无头 GPU 模式）"
+    warn "headless google-colab-cli not installed (run bash setup-colab.sh to enable headless GPU mode)"
   fi
   if [[ -x "$COLAB_BIN" ]]; then
-    ok "浏览器版 colab-mcp 运行时就绪: $COLAB_BIN"
+    ok "browser colab-mcp runtime ready: $COLAB_BIN"
   fi
   if [[ -f "$HOME/.gemini/config/mcp_config.json" ]] && grep -q '"colab-mcp"' "$HOME/.gemini/config/mcp_config.json"; then
-    ok "Antigravity colab-mcp 已配置"
+    ok "Antigravity colab-mcp configured"
   fi
   if [[ -f "$HOME/.codex/config.toml" ]] && grep -q '\[mcp_servers\.colab-mcp\]' "$HOME/.codex/config.toml"; then
-    ok "Codex colab-mcp 已配置"
+    ok "Codex colab-mcp configured"
   fi
   if [[ -f "$HOME/.agents/skills/colab-gpu/SKILL.md" ]]; then
-    ok "colab-gpu Skill 已安装 (~/.agents/skills/colab-gpu/SKILL.md)"
+    ok "colab-gpu Skill installed (~/.agents/skills/colab-gpu/SKILL.md)"
   fi
   set +e
   COLAB_TEST="$(python3 - "$COLAB_BRIDGE" "$COLAB_BIN" "$COLAB_CLI" <<'PY' 2>&1
@@ -311,22 +311,22 @@ PY
     AUTH_FLAG="${COLAB_TEST%%|*}"
     REST="${COLAB_TEST#*|}"
     TOOL_CNT="${REST%%|*}"
-    ok "colab_mcp_bridge.py stdio 握手通过（暴露 ${TOOL_CNT} 个双模式工具）"
+    ok "colab_mcp_bridge.py stdio handshake passed (${TOOL_CNT} dual-mode tools exposed)"
     if [[ "$AUTH_FLAG" == "AUTH_OK" ]]; then
-      ok "无头 Colab CLI 已登录授权（可直接无头申请 GPU/TPU）"
+      ok "headless Colab CLI is signed in (can request GPU/TPU headlessly)"
     else
-      info "无头 Colab CLI 尚未完成一次性登录（首次使用在终端跑一次 colab whoami 即可永久无头免登）"
+      info "headless Colab CLI has not completed one-time login (run colab whoami once in a terminal for permanent headless auth)"
     fi
   else
-    fail "colab_mcp_bridge.py 握手失败: ${COLAB_TEST}"
+    fail "colab_mcp_bridge.py handshake failed: ${COLAB_TEST}"
   fi
 else
-  info "未安装可选 Colab GPU 扩展（如需将 GPU/Python 算力任务无头卸载到 Colab 可运行 bash setup-colab.sh）"
+  info "optional Colab GPU extension not installed (run bash setup-colab.sh to offload GPU/Python compute to Colab headlessly)"
 fi
 
 echo ""
 echo "================================================================"
-echo "  体检汇总: PASS=${PASS}  WARN=${WARN}  FAIL=${FAIL}"
+echo "  Summary: PASS=${PASS}  WARN=${WARN}  FAIL=${FAIL}"
 echo "================================================================"
 if [[ "$FAIL" -gt 0 ]]; then
   exit 1

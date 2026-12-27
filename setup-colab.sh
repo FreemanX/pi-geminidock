@@ -13,33 +13,33 @@ COLAB_CLI_PKG="${GEMINIDOCK_COLAB_CLI_PKG:-google-colab-cli}"
 
 usage() {
   cat <<'EOF'
-用法 / Usage: bash setup-colab.sh [OPTIONS]
+Usage: bash setup-colab.sh [OPTIONS]
 
-安装并接入可选的 Google Colab GPU 算力扩展（双模式）：
-  1. 无头 GPU 模式（默认推荐）：基于官方 googlecolab/google-colab-cli，一次终端登录写入系统钥匙串后
-     全程纯后台无头申请 CPU/GPU/TPU（T4/L4/G4/A100/H100/TPU v5e1/v6e1），不弹浏览器。
-  2. 浏览器 Notebook 模式（可选保留）：基于官方 googlecolab/colab-mcp，支持可视化编辑网页 .ipynb。
+Install and connect the optional Google Colab GPU compute extension (dual mode):
+  1. Headless GPU mode (recommended default): built on the official googlecolab/google-colab-cli; after one terminal login writes to the system keychain,
+     request CPU/GPU/TPU fully in the background (T4/L4/G4/A100/H100/TPU v5e1/v6e1) without opening a browser.
+  2. Browser Notebook mode (optional): built on the official googlecolab/colab-mcp, supports visual editing of web .ipynb files.
 
-选项 / Options:
-  --agent <target>   接入的宿主 Agent（默认 all，自动检测本机已安装宿主）
-                     可选：antigravity | codex | claude | cursor | all | none
-  --prefix <dir>     指定 GeminiDock 安装目录（默认 ~/.local/share/geminidock）
-  --headless-only    仅安装无头 google-colab-cli，不安装浏览器版 colab-mcp
-  --upgrade          重新拉取并升级官方 google-colab-cli 与 colab-mcp
-  --install-uv       若本机未安装 uv，自动执行官方脚本安装 uv
-  --dry-run          仅演练并打印将执行的操作，不写入磁盘
-  --uninstall        移除本地 Colab 运行时、软链及各宿主中的 colab-mcp 配置与 Skill
-  -h, --help         显示帮助
+Options:
+  --agent <target>   Host Agent to connect (default all, auto-detects installed hosts)
+                     options: antigravity | codex | claude | cursor | all | none
+  --prefix <dir>     Set the GeminiDock install directory (default ~/.local/share/geminidock)
+  --headless-only    Install only the headless google-colab-cli, not the browser colab-mcp
+  --upgrade          Re-fetch and upgrade the official google-colab-cli and colab-mcp
+  --install-uv       Run the official script to install uv if it is missing
+  --dry-run          Dry run: print the actions without writing to disk
+  --uninstall        Remove the local Colab runtime, symlinks, and the colab-mcp config and Skill from each host
+  -h, --help         Show help
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --agent)
-      if [[ $# -lt 2 ]]; then echo "错误：--agent 需要指定目标" >&2; exit 2; fi
+      if [[ $# -lt 2 ]]; then echo "Error: --agent requires a target" >&2; exit 2; fi
       AGENT="$2"; shift 2 ;;
     --prefix)
-      if [[ $# -lt 2 ]]; then echo "错误：--prefix 需要指定目录" >&2; exit 2; fi
+      if [[ $# -lt 2 ]]; then echo "Error: --prefix requires a directory" >&2; exit 2; fi
       INSTALL_DIR="$2"; shift 2 ;;
     --headless-only) HEADLESS_ONLY=1; shift ;;
     --upgrade) UPGRADE=1; shift ;;
@@ -47,7 +47,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "未知参数: $1（使用 --help 查看用法）" >&2; exit 2 ;;
+    *) echo "Unknown argument: $1 (use --help for usage)" >&2; exit 2 ;;
   esac
 done
 
@@ -75,7 +75,7 @@ resolve_python3() {
       return 0
     fi
   done
-  echo "错误：未找到可用的 python3" >&2
+  echo "Error: no usable python3 found" >&2
   exit 1
 }
 
@@ -92,17 +92,17 @@ resolve_uv() {
 PYTHON_BIN="$(resolve_python3)"
 MCP_PATH_ENV="$(dirname "${PYTHON_BIN}"):/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# 删除前的安全护栏：空路径、非绝对路径、根目录、HOME 及其父目录、无标记目录一律拒绝。
-# 用法: guard_deletable_dir <目标目录> <标记文件>...
+# Safety guard before deletion: reject empty paths, non-absolute paths, the root directory, HOME and its parents, and directories without a marker.
+# Usage: guard_deletable_dir <target-dir> <marker-file>...
 guard_deletable_dir() {
   local target="$1"
   shift
   if [[ -z "$target" ]]; then
-    echo "错误：拒绝删除空路径" >&2
+    echo "Error: refusing to delete an empty path" >&2
     return 1
   fi
   if [[ "$target" != /* ]]; then
-    echo "错误：拒绝删除非绝对路径：${target}" >&2
+    echo "Error: refusing to delete a non-absolute path: ${target}" >&2
     return 1
   fi
   local resolved
@@ -110,17 +110,17 @@ guard_deletable_dir() {
     if [[ ! -d "$target" ]]; then
       return 0
     fi
-    echo "错误：无法解析目录路径：${target}" >&2
+    echo "Error: cannot resolve directory path: ${target}" >&2
     return 1
   fi
   if [[ "$resolved" == "/" ]]; then
-    echo "错误：拒绝删除根目录 /" >&2
+    echo "Error: refusing to delete the root directory /" >&2
     return 1
   fi
   local home_resolved
   home_resolved="$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")"
   if [[ "$resolved" == "$home_resolved" || "$home_resolved" == "$resolved/"* ]]; then
-    echo "错误：拒绝删除 HOME 目录或其父目录：${target}" >&2
+    echo "Error: refusing to delete the HOME directory or its parent: ${target}" >&2
     return 1
   fi
   local marker
@@ -129,18 +129,18 @@ guard_deletable_dir() {
       return 0
     fi
   done
-  echo "错误：目录不含预期标记文件，拒绝删除：${target}" >&2
+  echo "Error: directory has no expected marker file; refusing to delete: ${target}" >&2
   return 1
 }
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
-  echo "=== 卸载 GeminiDock Colab GPU 扩展 (colab-mcp + google-colab-cli) ==="
+  echo "=== Uninstalling the GeminiDock Colab GPU extension (colab-mcp + google-colab-cli) ==="
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将删除目录: $COLAB_DIR"
-    echo "[dry-run] 将删除桥接脚本: $BRIDGE_DST"
-    echo "[dry-run] 若 $CLI_LINK 指向 $COLAB_DIR 将一并移除"
-    echo "[dry-run] 将清理 ~/.agents/skills/colab-gpu、~/.codex/skills/colab-gpu、~/.claude/skills/colab-gpu"
-    echo "[dry-run] 将从 Antigravity / Codex / Claude Code / Cursor 移除 colab-mcp 配置"
+    echo "[dry-run] would delete directory: $COLAB_DIR"
+    echo "[dry-run] would delete the bridge script: $BRIDGE_DST"
+    echo "[dry-run] would also remove $CLI_LINK if it points into $COLAB_DIR"
+    echo "[dry-run] would clean ~/.agents/skills/colab-gpu, ~/.codex/skills/colab-gpu, ~/.claude/skills/colab-gpu"
+    echo "[dry-run] would remove the colab-mcp config from Antigravity / Codex / Claude Code / Cursor"
     exit 0
   fi
 
@@ -197,55 +197,55 @@ PY
     claude mcp remove colab-mcp >/dev/null 2>&1 || true
   fi
 
-  echo "✓ 已完成 Colab GPU 扩展卸载与清理"
+  echo "✓ Colab GPU extension uninstalled and cleaned"
   exit 0
 fi
 
-echo "=== GeminiDock Colab GPU 扩展安装（无头 google-colab-cli + 浏览器 colab-mcp） ==="
-echo "安装目录: $COLAB_DIR"
-echo "宿主 Python: $PYTHON_BIN"
+echo "=== Installing the GeminiDock Colab GPU extension (headless google-colab-cli + browser colab-mcp) ==="
+echo "Install directory: $COLAB_DIR"
+echo "Host Python: $PYTHON_BIN"
 
 UV_BIN=""
 if UV_BIN="$(resolve_uv)"; then
-  echo "✓ 检测到 uv: $UV_BIN ($("$UV_BIN" --version 2>/dev/null || echo 'unknown'))"
+  echo "✓ Detected uv: $UV_BIN ($("$UV_BIN" --version 2>/dev/null || echo 'unknown'))"
 else
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 未检测到 uv（正式安装需先装 uv，或传入 --install-uv）"
+    echo "[dry-run] uv not found (a real install needs uv first, or pass --install-uv)"
   elif [[ "$INSTALL_UV" -eq 1 ]]; then
-    echo "未检测到 uv，正在通过官方脚本安装 uv..."
+    echo "uv not found; installing uv via the official script..."
     curl -LsSf https://astral.sh/uv/install.sh | sh
     UV_BIN="$(resolve_uv || true)"
     if [[ -z "$UV_BIN" ]]; then
-      echo "错误：安装 uv 后仍未找到可执行文件，请检查 PATH 后重试。" >&2
+      echo "Error: no executable found after installing uv; check PATH and retry." >&2
       exit 1
     fi
-    echo "✓ uv 安装完成: $UV_BIN"
+    echo "✓ uv installed: $UV_BIN"
   else
-    echo "错误：未检测到 uv（官方 google-colab-cli 与 colab-mcp 需要 uv 来管理隔离的 Python 3.13 运行时）。" >&2
-    echo "请先安装 uv（任选一种），或加 --install-uv 重跑本脚本：" >&2
+    echo "Error: uv not found (the official google-colab-cli and colab-mcp need uv to manage an isolated Python 3.13 runtime)." >&2
+    echo "Install uv first (any of these), or rerun this script with --install-uv:" >&2
     echo "  brew install uv" >&2
-    echo "  # 或官方脚本：" >&2
+    echo "  # or the official script:" >&2
     echo "  curl -LsSf https://astral.sh/uv/install.sh | sh" >&2
     exit 1
   fi
 fi
 
 if [[ ! -f "$BRIDGE_SRC" ]]; then
-  echo "错误：未找到桥接脚本 $BRIDGE_SRC" >&2
+  echo "Error: bridge script not found: $BRIDGE_SRC" >&2
   exit 1
 fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "[dry-run] 将在 $CLI_VENV_DIR 创建独立 Python 3.13 虚拟环境并安装无头 CLI: $COLAB_CLI_PKG"
-  echo "[dry-run] 将创建命令软链: $CLI_LINK -> $CLI_BIN"
+  echo "[dry-run] would create an isolated Python 3.13 venv at $CLI_VENV_DIR and install the headless CLI: $COLAB_CLI_PKG"
+  echo "[dry-run] would create command symlink: $CLI_LINK -> $CLI_BIN"
   if [[ "$HEADLESS_ONLY" -eq 0 ]]; then
-    echo "[dry-run] 将在 $VENV_DIR 创建独立 Python 3.13 虚拟环境并安装浏览器版: $COLAB_REPO_URL"
+    echo "[dry-run] would create an isolated Python 3.13 venv at $VENV_DIR and install the browser version: $COLAB_REPO_URL"
   else
-    echo "[dry-run] 已启用 --headless-only，跳过浏览器版 colab-mcp 安装"
+    echo "[dry-run] --headless-only is set; skipping the browser colab-mcp install"
   fi
-  echo "[dry-run] 将复制桥接脚本到: $BRIDGE_DST"
-  echo "[dry-run] 将生成包装脚本: $COLAB_DIR/run-colab-mcp.sh"
-  echo "[dry-run] 将实测 colab_mcp_bridge.py stdio MCP 握手与无头 CLI 检查"
+  echo "[dry-run] would copy the bridge script to: $BRIDGE_DST"
+  echo "[dry-run] would generate wrapper script: $COLAB_DIR/run-colab-mcp.sh"
+  echo "[dry-run] would test the colab_mcp_bridge.py stdio MCP handshake and headless CLI check"
 else
   mkdir -p "$INSTALL_DIR" "$COLAB_DIR" "$HOME/.local/bin"
   if [[ "$BRIDGE_SRC" != "$BRIDGE_DST" ]]; then
@@ -253,9 +253,9 @@ else
   fi
   chmod +x "$BRIDGE_DST"
 
-  # 1. 安装无头官方 google-colab-cli（独立 .cli-venv，与 colab-mcp 依赖彻底隔离）
+  # 1. Install the official headless google-colab-cli (separate .cli-venv, fully isolated from colab-mcp dependencies)
   if [[ "$UPGRADE" -eq 1 || ! -x "$CLI_BIN" ]]; then
-    echo "正在安装官方无头 google-colab-cli 到隔离环境 ($CLI_VENV_DIR)..."
+    echo "Installing the official headless google-colab-cli into an isolated environment ($CLI_VENV_DIR)..."
     if [[ ! -x "$CLI_VENV_DIR/bin/python" ]]; then
       "$UV_BIN" venv --python 3.13 "$CLI_VENV_DIR"
     fi
@@ -265,20 +265,20 @@ else
       "$UV_BIN" pip install --python "$CLI_VENV_DIR/bin/python" "$COLAB_CLI_PKG"
     fi
   else
-    echo "✓ 已检测到本地无头 google-colab-cli（跳过重装；如需升级请加 --upgrade）: $CLI_BIN"
+    echo "✓ Found a local headless google-colab-cli (skipping reinstall; add --upgrade to upgrade): $CLI_BIN"
   fi
 
   if [[ ! -x "$CLI_BIN" ]]; then
-    echo "错误：安装完成后未找到 $CLI_BIN" >&2
+    echo "Error: $CLI_BIN not found after install" >&2
     exit 1
   fi
   ln -sfn "$CLI_BIN" "$CLI_LINK"
-  echo "✓ 无头 colab CLI 就绪: $CLI_LINK -> $CLI_BIN ($("$CLI_BIN" version 2>/dev/null || echo 'ok'))"
+  echo "✓ Headless colab CLI ready: $CLI_LINK -> $CLI_BIN ($("$CLI_BIN" version 2>/dev/null || echo 'ok'))"
 
-  # 2. 安装浏览器版官方 colab-mcp（可选保留用于交互式 .ipynb 编辑）
+  # 2. Install the official browser colab-mcp (optional, for interactive .ipynb editing)
   if [[ "$HEADLESS_ONLY" -eq 0 ]]; then
     if [[ "$UPGRADE" -eq 1 || ! -x "$COLAB_BIN" ]]; then
-      echo "正在安装官方浏览器版 googlecolab/colab-mcp 到隔离环境 ($VENV_DIR)..."
+      echo "Installing the official browser googlecolab/colab-mcp into an isolated environment ($VENV_DIR)..."
       if [[ ! -x "$VENV_DIR/bin/python" ]]; then
         "$UV_BIN" venv --python 3.13 "$VENV_DIR"
       fi
@@ -288,10 +288,10 @@ else
         "$UV_BIN" pip install --python "$VENV_DIR/bin/python" "$COLAB_REPO_URL"
       fi
     else
-      echo "✓ 已检测到本地浏览器版 colab-mcp（跳过重装；如需升级请加 --upgrade）: $COLAB_BIN"
+      echo "✓ Found a local browser colab-mcp (skipping reinstall; add --upgrade to upgrade): $COLAB_BIN"
     fi
     if [[ ! -x "$COLAB_BIN" ]]; then
-      echo "错误：安装完成后未找到 $COLAB_BIN" >&2
+      echo "Error: $COLAB_BIN not found after install" >&2
       exit 1
     fi
   fi
@@ -305,9 +305,9 @@ export GEMINIDOCK_COLAB_MCP_BIN="${COLAB_BIN}"
 exec "${PYTHON_BIN}" "${BRIDGE_DST}" "\$@"
 EOF
   chmod +x "$COLAB_DIR/run-colab-mcp.sh"
-  echo "✓ 本地 Colab 双模式运行时与桥接脚本就绪"
+  echo "✓ Local Colab dual-mode runtime and bridge script ready"
 
-  echo "正在验证 colab-mcp 桥接层 stdio 握手..."
+  echo "Verifying the colab-mcp bridge stdio handshake..."
   VERIFY_OUT="$("$PYTHON_BIN" - "$PYTHON_BIN" "$BRIDGE_DST" "$COLAB_BIN" "$CLI_BIN" "$HEADLESS_ONLY" <<'PY'
 import json, os, subprocess, sys
 
@@ -343,8 +343,8 @@ try:
         bs = json.loads(r4["result"]["content"][0]["text"])
         if not bs.get("upstream_running"):
             raise RuntimeError(f"browser colab-mcp not running: {bs.get('error')}")
-    auth_tag = "已登录" if hs.get("authenticated") else "待首次终端登录 (colab whoami)"
-    print(f"{len(tools)} 工具 ({','.join(tools[:6])}...) | 无头认证: {auth_tag}")
+    auth_tag = "signed in" if hs.get("authenticated") else "needs one-time terminal login (colab whoami)"
+    print(f"{len(tools)} tools ({','.join(tools[:6])}...) | headless auth: {auth_tag}")
 finally:
     p.terminate()
     try:
@@ -353,7 +353,7 @@ finally:
         p.kill()
 PY
 )"
-  echo "✓ stdio MCP 握手通过: ${VERIFY_OUT}"
+  echo "✓ stdio MCP handshake passed: ${VERIFY_OUT}"
 fi
 
 install_shared_colab_skill() {
@@ -362,21 +362,21 @@ install_shared_colab_skill() {
     return
   fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将安装 Skill 到 ${dest}"
+    echo "[dry-run] would install the Skill to ${dest}"
     return
   fi
   mkdir -p "$dest"
   cp -R "$SKILL_SRC/." "$dest/"
-  echo "✓ 已安装通用 Skill: $dest/SKILL.md"
+  echo "✓ Installed generic Skill: $dest/SKILL.md"
 }
 
 setup_antigravity() {
   echo ""
-  echo "--- 配置 Antigravity (colab-mcp) ---"
+  echo "--- Configuring Antigravity (colab-mcp) ---"
   install_shared_colab_skill
   local cfg="$HOME/.gemini/config/mcp_config.json"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将合并写入 $cfg -> mcpServers.colab-mcp"
+    echo "[dry-run] would merge into $cfg -> mcpServers.colab-mcp"
     return
   fi
   mkdir -p "$(dirname "$cfg")"
@@ -392,7 +392,7 @@ if cfg_path.is_file():
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise SystemExit(f"错误：配置文件不是有效 JSON，原文件已备份至 {cfg_path.with_suffix('.json.bak')}: {exc}")
+            raise SystemExit(f"Error: the config file is not valid JSON; the original was backed up to {cfg_path.with_suffix('.json.bak')}: {exc}")
     if not isinstance(data, dict):
         data = {}
 servers = data.setdefault("mcpServers", {})
@@ -407,24 +407,24 @@ servers["colab-mcp"] = {
 }
 cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-  echo "✓ 已写入 Antigravity MCP: ${cfg}（重启 Antigravity 生效）"
+  echo "✓ Wrote Antigravity MCP: ${cfg} (restart Antigravity to apply)"
 }
 
 setup_codex() {
   echo ""
-  echo "--- 配置 Codex (CLI / ChatGPT Desktop) (colab-mcp) ---"
+  echo "--- Configuring Codex (CLI / ChatGPT Desktop) (colab-mcp) ---"
   install_shared_colab_skill
   local cfg="$HOME/.codex/config.toml"
   local skill_link="$HOME/.codex/skills/colab-gpu"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将创建软链 $skill_link -> $HOME/.agents/skills/colab-gpu"
-    echo "[dry-run] 将幂等写入 [mcp_servers.colab-mcp] 到 $cfg"
+    echo "[dry-run] would create symlink $skill_link -> $HOME/.agents/skills/colab-gpu"
+    echo "[dry-run] would idempotently write [mcp_servers.colab-mcp] to $cfg"
     return
   fi
   if [[ -d "$HOME/.agents/skills/colab-gpu" ]]; then
     mkdir -p "$HOME/.codex/skills"
     ln -sfn "$HOME/.agents/skills/colab-gpu" "$skill_link"
-    echo "✓ 已创建 Codex Skill 软链: $skill_link"
+    echo "✓ Created Codex Skill symlink: $skill_link"
   fi
   mkdir -p "$(dirname "$cfg")"
   "$PYTHON_BIN" - "$cfg" "$PYTHON_BIN" "$BRIDGE_DST" "$MCP_PATH_ENV" "$COLAB_BIN" "$CLI_BIN" <<'PY'
@@ -456,39 +456,39 @@ else:
 
 cfg_path.write_text(new_text, encoding="utf-8")
 PY
-  echo "✓ 已写入 Codex MCP: ${cfg}（重启 Codex / ChatGPT 桌面端生效）"
+  echo "✓ Wrote Codex MCP: ${cfg} (restart Codex / ChatGPT desktop to apply)"
 }
 
 setup_claude() {
   echo ""
-  echo "--- 配置 Claude Code (colab-mcp) ---"
+  echo "--- Configuring Claude Code (colab-mcp) ---"
   local dest="$HOME/.claude/skills/colab-gpu"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将安装 Skill 到 $dest"
-    echo "[dry-run] 将执行: claude mcp add -s user colab-mcp -- $COLAB_DIR/run-colab-mcp.sh"
+    echo "[dry-run] would install the Skill to $dest"
+    echo "[dry-run] would run: claude mcp add -s user colab-mcp -- $COLAB_DIR/run-colab-mcp.sh"
     return
   fi
   if [[ -d "$SKILL_SRC" ]]; then
     mkdir -p "$dest"
     cp -R "$SKILL_SRC/." "$dest/"
-    echo "✓ 已安装 Claude Code Skill: $dest/SKILL.md"
+    echo "✓ Installed Claude Code Skill: $dest/SKILL.md"
   fi
   if command -v claude >/dev/null 2>&1; then
     claude mcp remove colab-mcp >/dev/null 2>&1 || true
     claude mcp add -s user colab-mcp -- "$COLAB_DIR/run-colab-mcp.sh"
-    echo "✓ 已通过 claude CLI 注册 user 级 MCP: colab-mcp"
+    echo "✓ Registered user-level MCP via the claude CLI: colab-mcp"
   else
-    echo "提示：未检测到 claude CLI，安装 Claude Code 后可运行："
+    echo "Note: claude CLI not found; after installing Claude Code you can run:"
     echo "  claude mcp add -s user colab-mcp -- $COLAB_DIR/run-colab-mcp.sh"
   fi
 }
 
 setup_cursor() {
   echo ""
-  echo "--- 配置 Cursor (colab-mcp) ---"
+  echo "--- Configuring Cursor (colab-mcp) ---"
   local cfg="$HOME/.cursor/mcp.json"
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[dry-run] 将合并写入 $cfg -> mcpServers.colab-mcp"
+    echo "[dry-run] would merge into $cfg -> mcpServers.colab-mcp"
     return
   fi
   mkdir -p "$(dirname "$cfg")"
@@ -504,7 +504,7 @@ if cfg_path.is_file():
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise SystemExit(f"错误：配置文件不是有效 JSON，原文件已备份至 {cfg_path.with_suffix('.json.bak')}: {exc}")
+            raise SystemExit(f"Error: the config file is not valid JSON; the original was backed up to {cfg_path.with_suffix('.json.bak')}: {exc}")
     if not isinstance(data, dict):
         data = {}
 servers = data.setdefault("mcpServers", {})
@@ -519,7 +519,7 @@ servers["colab-mcp"] = {
 }
 cfg_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-  echo "✓ 已写入 Cursor MCP: ${cfg}（重启 Cursor 生效）"
+  echo "✓ Wrote Cursor MCP: ${cfg} (restart Cursor to apply)"
 }
 
 case "$AGENT" in
@@ -529,7 +529,7 @@ case "$AGENT" in
   cursor) setup_cursor ;;
   none)
     echo ""
-    echo "已按 --agent none 跳过宿主 MCP 写入，可直接调用: $COLAB_DIR/run-colab-mcp.sh"
+    echo "--agent none set; skipping host MCP writes. Call directly: $COLAB_DIR/run-colab-mcp.sh"
     ;;
   all)
     FOUND=0
@@ -547,22 +547,22 @@ case "$AGENT" in
     fi
     if [[ "$FOUND" -eq 0 ]]; then
       echo ""
-      echo "未自动检测到 Antigravity / Codex / Claude Code / Cursor。"
-      echo "本地运行时已就绪，可手动将其接入任何 MCP 客户端："
-      echo "  命令: $COLAB_DIR/run-colab-mcp.sh"
+      echo "No Antigravity / Codex / Claude Code / Cursor detected."
+      echo "The local runtime is ready; connect it to any MCP client manually:"
+      echo "  command: $COLAB_DIR/run-colab-mcp.sh"
     fi
     ;;
   *)
-    echo "错误：不支持的 --agent 值 '${AGENT}'（可选：antigravity | codex | claude | cursor | all | none）" >&2
+    echo "Error: unsupported --agent value '${AGENT}' (options: antigravity | codex | claude | cursor | all | none)" >&2
     exit 2
     ;;
 esac
 
 echo ""
-echo "=== Colab GPU 扩展配置完成 ==="
-echo "下一步："
-echo "1. 首次使用无头 GPU 模式，在终端执行一次授权（Token 存入 macOS 钥匙串后永久免弹浏览器）："
+echo "=== Colab GPU extension configuration complete ==="
+echo "Next steps:"
+echo "1. For the first headless GPU use, authorize once in a terminal (the token is stored in the macOS keychain, so no browser popup later):"
 echo "   colab whoami"
-echo "2. 重启对应的宿主应用（Antigravity / ChatGPT 桌面端 / Cursor）以加载新版 colab-mcp 工具。"
-echo "3. 在对话中对 Agent 说：「用无头 Colab T4 GPU 跑一下 nvidia-smi 测试环境」。"
-echo "4. 合规提醒：仅用于计算与实验任务，用完持久会话及时 colab stop 释放算力；请勿搭建常驻公网 LLM 反代。"
+echo "2. Restart the host app (Antigravity / ChatGPT desktop / Cursor) to load the new colab-mcp tools."
+echo "3. In the conversation, tell the Agent: \"run nvidia-smi on a headless Colab T4 GPU to test the environment\"."
+echo "4. Compliance note: use it only for compute and experiment tasks; run colab stop to release persistent sessions; do not build a public LLM reverse proxy on it."

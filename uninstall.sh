@@ -11,14 +11,14 @@ PLIST_PATH="$HOME/Library/LaunchAgents/$PLIST_LABEL.plist"
 
 usage() {
   cat <<'EOF'
-用法 / Usage: bash uninstall.sh [OPTIONS]
+Usage: bash uninstall.sh [OPTIONS]
 
-卸载 GeminiDock 主程序、CLI 软链以及可选的 desktop-commander LaunchAgent。
+Uninstall the GeminiDock main program, the CLI symlinks, and the optional desktop-commander LaunchAgent.
 
-选项 / Options:
-  --dry-run   仅打印将要删除的内容，不执行删除
-  --all       同时清理 Antigravity / Codex / Claude Code / Cursor 中的 gemini-app MCP 与 Skill 配置
-  -h, --help  显示帮助
+Options:
+  --dry-run   Print what would be deleted without deleting anything
+  --all       Also clean the gemini-app MCP and Skill config in Antigravity / Codex / Claude Code / Cursor
+  -h, --help  Show help
 EOF
 }
 
@@ -27,23 +27,23 @@ while [[ $# -gt 0 ]]; do
     --dry-run) DRY_RUN=1; shift ;;
     --all) REMOVE_ALL=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "未知参数: $1" >&2; exit 2 ;;
+    *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 
-echo "=== 卸载 GeminiDock ==="
+echo "=== Uninstalling GeminiDock ==="
 
-# 删除前的安全护栏：空路径、非绝对路径、根目录、HOME 及其父目录、无标记目录一律拒绝。
-# 用法: guard_deletable_dir <目标目录> <标记文件>...
+# Safety guard before deletion: reject empty paths, non-absolute paths, the root directory, HOME and its parents, and directories without a marker.
+# Usage: guard_deletable_dir <target-dir> <marker-file>...
 guard_deletable_dir() {
   local target="$1"
   shift
   if [[ -z "$target" ]]; then
-    echo "错误：拒绝删除空路径" >&2
+    echo "Error: refusing to delete an empty path" >&2
     return 1
   fi
   if [[ "$target" != /* ]]; then
-    echo "错误：拒绝删除非绝对路径：${target}" >&2
+    echo "Error: refusing to delete a non-absolute path: ${target}" >&2
     return 1
   fi
   local resolved
@@ -51,17 +51,17 @@ guard_deletable_dir() {
     if [[ ! -d "$target" ]]; then
       return 0
     fi
-    echo "错误：无法解析目录路径：${target}" >&2
+    echo "Error: cannot resolve directory path: ${target}" >&2
     return 1
   fi
   if [[ "$resolved" == "/" ]]; then
-    echo "错误：拒绝删除根目录 /" >&2
+    echo "Error: refusing to delete the root directory /" >&2
     return 1
   fi
   local home_resolved
   home_resolved="$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")"
   if [[ "$resolved" == "$home_resolved" || "$home_resolved" == "$resolved/"* ]]; then
-    echo "错误：拒绝删除 HOME 目录或其父目录：${target}" >&2
+    echo "Error: refusing to delete the HOME directory or its parent: ${target}" >&2
     return 1
   fi
   local marker
@@ -70,17 +70,17 @@ guard_deletable_dir() {
       return 0
     fi
   done
-  echo "错误：目录不含预期标记文件，拒绝删除：${target}" >&2
+  echo "Error: directory has no expected marker file; refusing to delete: ${target}" >&2
   return 1
 }
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "[dry-run] 将停止并删除 LaunchAgent: $PLIST_PATH"
-  echo "[dry-run] 将删除软链: $DOCK_LINK 与 $BIN_LINK"
-  echo "[dry-run] 将删除目录: $INSTALL_DIR"
+  echo "[dry-run] would stop and delete LaunchAgent: $PLIST_PATH"
+  echo "[dry-run] would delete symlinks: $DOCK_LINK and $BIN_LINK"
+  echo "[dry-run] would delete directory: $INSTALL_DIR"
   if [[ "$REMOVE_ALL" -eq 1 ]]; then
-    echo "[dry-run] 将清理 ~/.agents/skills/gemini-app、~/.codex/skills/gemini-app、~/.claude/skills/gemini-app 及 colab-gpu Skill"
-    echo "[dry-run] 将从 ~/.gemini/config/mcp_config.json、~/.codex/config.toml、~/.cursor/mcp.json 移除 gemini-app 与 colab-mcp 条目"
+    echo "[dry-run] would clean ~/.agents/skills/gemini-app, ~/.codex/skills/gemini-app, ~/.claude/skills/gemini-app, and the colab-gpu Skill"
+    echo "[dry-run] would remove the gemini-app and colab-mcp entries from ~/.gemini/config/mcp_config.json, ~/.codex/config.toml, and ~/.cursor/mcp.json"
   fi
   exit 0
 fi
@@ -98,7 +98,7 @@ if ! guard_deletable_dir "$INSTALL_DIR" "gemini-app-run"; then
   exit 1
 fi
 rm -rf "$INSTALL_DIR"
-echo "✓ 已删除主程序与软链"
+echo "✓ Deleted the main program and symlinks"
 
 if [[ "$REMOVE_ALL" -eq 1 ]]; then
   resolve_python3() {
@@ -154,7 +154,7 @@ PY
     claude mcp remove gemini-app >/dev/null 2>&1 || true
     claude mcp remove colab-mcp >/dev/null 2>&1 || true
   fi
-  echo "✓ 已清理各宿主 Agent 中的 gemini-app / colab-mcp Skill 与 MCP 配置"
+  echo "✓ Cleaned the gemini-app / colab-mcp Skill and MCP config from each host Agent"
 else
-  echo "提示：如需同时清理各宿主 Agent 的 MCP / Skill 配置，可加 --all 参数。"
+  echo "Note: to also clean each host Agent's MCP / Skill config, pass --all."
 fi

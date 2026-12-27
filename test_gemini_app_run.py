@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-gemini-app-run 后台派发与父目录匹配单元测试。
-全程使用临时 plist / 临时状态目录 / 假 helper，不碰真实 Gemini.app、不改 ~/.claude。
+Unit tests for gemini-app-run background dispatch and parent-directory matching.
+Uses a temporary plist / temporary state directory / fake helper throughout; does not touch the real Gemini.app or modify ~/.claude.
 """
 
 import base64
@@ -133,7 +133,7 @@ if cmd == "dispatch":
         fail_payload = {
             "ok": False,
             "code": fcode,
-            "error": f"模拟派发发送失败(call={dispatch_cnt}, code={fcode})" + ("（MAYBE_SENT）" if os.environ.get("FAKE_DISPATCH_FAIL_MAYBE_SENT") == "1" else ""),
+            "error": f"simulated dispatch send failure (call={dispatch_cnt}, code={fcode})" + (" (MAYBE_SENT)" if os.environ.get("FAKE_DISPATCH_FAIL_MAYBE_SENT") == "1" else ""),
             "dispatch_mode": "new_menu" if (not preferred_convs and allow_folder_menu) else "reuse",
         }
         extra_fail_raw = os.environ.get("FAKE_DISPATCH_FAIL_EXTRA_JSON", "").strip()
@@ -170,15 +170,15 @@ if cmd == "dispatch":
         print(json.dumps({
             "ok": False,
             "code": 13,
-            "error": "已登记槽位目录不匹配",
+            "error": "registered slot directories do not match",
             "dispatch_mode": "reuse_failed",
             "pool_all_busy": False,
             "invalid_convs": json.loads(fake_invalid_convs_raw),
         }, ensure_ascii=False))
         sys.exit(13)
 
-    # 立刻模拟 Gemini 把 result.md 写进对应的 .gemini-task/<task_id>/result.md
-    # 若设置 FAKE_WAIT_FOR_BACKUP_DISMISS=1 或 FAKE_SKIP_INITIAL_RESULT=1，则先不写 DONE
+    # Immediately simulate Gemini writing result.md into the matching .gemini-task/<task_id>/result.md
+    # If FAKE_WAIT_FOR_BACKUP_DISMISS=1 or FAKE_SKIP_INITIAL_RESULT=1 is set, do not write DONE yet
     wait_dismiss = os.environ.get("FAKE_WAIT_FOR_BACKUP_DISMISS") == "1"
     skip_initial = os.environ.get("FAKE_SKIP_INITIAL_RESULT") == "1"
     partial_initial = os.environ.get("FAKE_INITIAL_PARTIAL_RESULT", "")
@@ -358,7 +358,7 @@ if cmd == "conv-status":
         "tool_allowed": "Start Process" if tool_allowed else None,
         "sidebar_busy": in_progress,
         "has_stop_button": in_progress,
-        "sidebar_desc": "任务，需要注意" if needs_attention else ("任务，进行中" if in_progress else ("任务" if conv_found else "")),
+        "sidebar_desc": "Task, needs attention" if needs_attention else ("Task, in progress" if in_progress else ("Task" if conv_found else "")),
         "sidebar_scrolled": scrolled,
         "sidebar_scroll_before": scroll_before,
         "sidebar_scroll_after": scroll_after,
@@ -423,7 +423,7 @@ if cmd == "continue-conv":
         print(json.dumps({
             "ok": False,
             "code": 14,
-            "error": f"后台切换到会话 {cid} 失败（AXError {press_err}）",
+            "error": f"background switch to conversation {cid} failed (AXError {press_err})",
             "mount_dir": mount,
             "conv_id": cid,
             "conv_found": True,
@@ -438,7 +438,7 @@ if cmd == "continue-conv":
         print(json.dumps({
             "ok": False,
             "code": 14,
-            "error": "后台点击发送按钮后输入框未清空，任务可能已发出（MAYBE_SENT），为避免重复发送不再重试",
+            "error": "the input box did not clear after the background send click; the task may have been sent (MAYBE_SENT); not retrying to avoid a duplicate send",
             "mount_dir": mount,
             "conv_id": cid,
             "conv_found": True,
@@ -449,7 +449,7 @@ if cmd == "continue-conv":
         print(json.dumps({
             "ok": False,
             "code": 13,
-            "error": f"防串话护栏拦截：会话 {cid} 正文未包含本件挂载路径 {mount} 或目录标签不匹配，拒绝发送续跑提示",
+            "error": f"cross-talk guard blocked: conversation {cid}'s body does not contain this job's mount path {mount}, or the folder label does not match; refusing to send the continue prompt",
             "mount_dir": mount,
             "conv_id": cid,
             "conv_found": True,
@@ -533,7 +533,7 @@ if cmd == "rename-conv":
         print(json.dumps({
             "ok": False,
             "code": 14,
-            "error": "侧边栏会话菜单未找到「重命名/Rename」菜单项，已取消不盲点",
+            "error": "no \"Rename\" menu item found in the sidebar conversation menu; cancelled instead of clicking blindly",
             "conv_id": cid,
             "conv_found": True,
             "renamed": False,
@@ -561,7 +561,7 @@ if cmd == "read-model":
         "code": 0,
         "model_readable": readable,
         "model_tier": tier,
-        "message": "readable" if readable else "Gemini.app 当前 AX 树未暴露模型/思考档位控件，读不到",
+        "message": "readable" if readable else "the Gemini.app AX tree did not expose a model/thinking tier control; unreadable",
     }, ensure_ascii=False))
     sys.exit(0)
 
@@ -587,10 +587,10 @@ class TestGeminiAppRunBackground(unittest.TestCase):
         for d in (self.child_a, self.unconnected):
             d.mkdir(parents=True, exist_ok=True)
         self.brief = self.root / "task.md"
-        self.brief.write_text("测试任务书\n", encoding="utf-8")
+        self.brief.write_text("test brief\n", encoding="utf-8")
 
-        # 卸载类脚本会执行 launchctl bootout 操作真实 GUI 域；用桩命令隔离，
-        # 避免测试停掉本机真实运行的 MCP 网关服务。
+        # Uninstall-like scripts run launchctl bootout against the real GUI domain; isolate with a stub command
+        # so the test does not stop the real running MCP gateway service on this machine.
         self.stub_bin = self.root / "stub-bin"
         self.stub_bin.mkdir()
         stub = self.stub_bin / "launchctl"
@@ -690,8 +690,8 @@ function run(argv) {
         return {k: base64.b64decode(v) for k, v in raw_map.items()}
 
     def test_native_helper_resolve_mount_with_test_plist(self):
-        """原生编译后的 gemini-ax-helper resolve-mount 正确解析最深父目录、精确匹配与未连接拒绝。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """The natively compiled gemini-ax-helper resolve-mount resolves the deepest parent, exact matches, and unconnected rejection correctly."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         plist_path = self.root / "fake.plist"
         with open(plist_path, "wb") as f:
             plistlib.dump({
@@ -709,7 +709,7 @@ function run(argv) {
         env = dict(os.environ, GEMINI_APP_RUN_PLIST=str(plist_path))
         env.pop("GEMINI_APP_RUN_ACCOUNT_CONFIG", None)
         env.pop("GEMINI_APP_RUN_USER_ALIAS", None)
-        # 1) 命中更深父目录 deeper_a（优先于 parent_a）
+        # 1) matches the deeper parent deeper_a (before parent_a)
         p1 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.child_a)],
             env=env, capture_output=True, text=True, check=True,
@@ -718,7 +718,7 @@ function run(argv) {
         self.assertEqual(d1["folder_mode"], "parent")
         self.assertEqual(d1["mount_dir"], str(self.deeper_a))
 
-        # 2) 精确匹配 deeper_a
+        # 2) exact match on deeper_a
         p2 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.deeper_a)],
             env=env, capture_output=True, text=True, check=True,
@@ -727,7 +727,7 @@ function run(argv) {
         self.assertEqual(d2["folder_mode"], "exact")
         self.assertEqual(d2["mount_dir"], str(self.deeper_a))
 
-        # 3) 根目录与 /Users 被安全护栏忽略，未连接目录返回 unconnected
+        # 3) the root and /Users are ignored by the safety guard; an unconnected directory returns unconnected
         p3 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.unconnected)],
             env=env, capture_output=True, text=True, check=True,
@@ -737,13 +737,13 @@ function run(argv) {
         self.assertEqual(d3["mount_dir"], "")
 
     def test_native_helper_multi_account_active_user_isolation(self):
-        """多账号 plist 下按 account_config 的 active_user_alias 精确读取当前账号书签，不串读其他账号目录。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """With a multi-account plist, read the current account's bookmarks precisely via account_config's active_user_alias without reading other accounts' directories."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         bms = self._make_macos_bookmarks([self.parent_a, self.deeper_a, self.unconnected])
         plist_path = self.root / "multi_account.plist"
         with open(plist_path, "wb") as f:
             plistlib.dump({
-                # 模拟真实多账号场景：user1 无已连目录，user2 与 user3 各自有不同已连目录
+                # Simulate a real multi-account case: user1 has no linked directories; user2 and user3 each have different linked directories
                 "user2_connected_folders_bookmarks": {
                     "UUID-U2-DEEPER": bms[str(self.deeper_a)],
                     "UUID-U2-OTHER": bms[str(self.unconnected)],
@@ -759,7 +759,7 @@ function run(argv) {
         base_env.pop("GEMINI_APP_RUN_ACCOUNT_CONFIG", None)
         base_env.pop("GEMINI_APP_RUN_USER_ALIAS", None)
 
-        # 1) 当前登录 user3：命中 user3 的 parent_a，不误用 user2 更深的 deeper_a，也不泄露 user2 的 unconnected
+        # 1) signed in as user3: match user3's parent_a, not user2's deeper deeper_a, and do not leak user2's unconnected
         env_u3 = dict(base_env, GEMINI_APP_RUN_ACCOUNT_CONFIG=str(cfg_user3))
         r1 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.child_a)],
@@ -779,7 +779,7 @@ function run(argv) {
         self.assertEqual(d2["active_user_alias"], "user3")
         self.assertEqual(d2["folder_mode"], "unconnected")
 
-        # 2) 当前登录 user1（无任何已连目录键）：严格返回空，不串读 user2/user3
+        # 2) signed in as user1 (no linked-directory key): return strictly empty, without reading user2/user3
         cfg_user1 = self.root / "account_config_user1"
         cfg_user1.write_bytes(self._encode_account_config("user1", ("user1", "user2", "user3")))
         env_u1 = dict(base_env, GEMINI_APP_RUN_ACCOUNT_CONFIG=str(cfg_user1))
@@ -792,7 +792,7 @@ function run(argv) {
         self.assertEqual(d3["folder_mode"], "unconnected")
         self.assertEqual(d3["connected_folders"], [])
 
-        # 3) 环境变量 GEMINI_APP_RUN_USER_ALIAS 显式覆盖 account_config
+        # 3) the GEMINI_APP_RUN_USER_ALIAS environment variable explicitly overrides account_config
         env_override = dict(env_u3, GEMINI_APP_RUN_USER_ALIAS="user2")
         r4 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.child_a)],
@@ -804,8 +804,8 @@ function run(argv) {
         self.assertEqual(d4["mount_dir"], str(self.deeper_a))
 
     def test_native_helper_multi_account_fallback_without_account_config(self):
-        """account_config 缺失、损坏或未指定时，回退扫描 plist 中所有 *_connected_folders_bookmarks 键。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """When account_config is missing, corrupt, or unspecified, fall back to scanning all *_connected_folders_bookmarks keys in the plist."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         bms = self._make_macos_bookmarks([self.parent_a])
         plist_path = self.root / "only_user3.plist"
         with open(plist_path, "wb") as f:
@@ -819,7 +819,7 @@ function run(argv) {
         base_env.pop("GEMINI_APP_RUN_ACCOUNT_CONFIG", None)
         base_env.pop("GEMINI_APP_RUN_USER_ALIAS", None)
 
-        # 1) 仅设 GEMINI_APP_RUN_PLIST（未指定 account_config）：不读宿主机真实 account_config，直接回退扫描
+        # 1) only GEMINI_APP_RUN_PLIST is set (no account_config): do not read the host's real account_config, fall back to scanning
         r1 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.child_a)],
             env=base_env, capture_output=True, text=True, check=True,
@@ -829,7 +829,7 @@ function run(argv) {
         self.assertEqual(d1["folder_mode"], "parent")
         self.assertEqual(d1["mount_dir"], str(self.parent_a))
 
-        # 2) GEMINI_APP_RUN_ACCOUNT_CONFIG 指向不存在文件：安全回退
+        # 2) GEMINI_APP_RUN_ACCOUNT_CONFIG points to a missing file: safe fallback
         env_missing = dict(base_env, GEMINI_APP_RUN_ACCOUNT_CONFIG=str(self.root / "does_not_exist"))
         r2 = subprocess.run(
             [str(HELPER_BIN), "resolve-mount", "--dir", str(self.child_a)],
@@ -839,7 +839,7 @@ function run(argv) {
         self.assertEqual(d2["folder_mode"], "parent")
         self.assertEqual(d2["mount_dir"], str(self.parent_a))
 
-        # 3) GEMINI_APP_RUN_ACCOUNT_CONFIG 内容截断/损坏：不崩溃，安全回退
+        # 3) GEMINI_APP_RUN_ACCOUNT_CONFIG content is truncated/corrupt: do not crash, safe fallback
         bad_cfg = self.root / "corrupt_account_config"
         bad_cfg.write_bytes(b"\x22\x10short")
         env_corrupt = dict(base_env, GEMINI_APP_RUN_ACCOUNT_CONFIG=str(bad_cfg))
@@ -852,8 +852,8 @@ function run(argv) {
         self.assertEqual(d3["mount_dir"], str(self.parent_a))
 
     def test_native_helper_account_config_protobuf_wire_types(self):
-        """account_config 解析器兼容 varint/fixed64/fixed32 未知字段以及重复 field 4（last-one-wins）。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """The account_config parser tolerates varint/fixed64/fixed32 unknown fields and a repeated field 4 (last-one-wins)."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         bms = self._make_macos_bookmarks([self.parent_a, self.deeper_a])
         plist_path = self.root / "wire_types.plist"
         with open(plist_path, "wb") as f:
@@ -888,7 +888,7 @@ function run(argv) {
         self.assertEqual(d["connected_folders"], [str(self.parent_a)])
 
     def test_parent_mount_prompt_uses_relative_subdir_path(self):
-        """命中预连父目录时，prompt 携带子目录相对路径与工作目录范围，且 foreground_sec=0。"""
+        """On a pre-linked parent hit, the prompt carries the subdirectory relative path and working-directory scope, with foreground_sec=0."""
         env = self._base_env(connected=[self.parent_a])
         p = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--timeout", "1", "--poll", "0.5"],
@@ -900,12 +900,12 @@ function run(argv) {
         rec = logs[0]
         self.assertEqual(rec["mount_dir"], str(self.parent_a))
         self.assertIn("work/1210/sandbox1/.gemini-task/", rec["prompt"])
-        self.assertIn("项目工作目录是 work/1210/sandbox1", rec["prompt"])
+        self.assertIn("The project working directory is work/1210/sandbox1", rec["prompt"])
         self.assertFalse(rec["allow_open_panel"])
-        self.assertIn("占用前台 0.00s", p.stderr)
+        self.assertIn("foreground 0.00s", p.stderr)
 
     def test_exact_mount_keeps_short_prompt(self):
-        """精确目录已连接时保持原短开场词格式。"""
+        """Keep the original short opening format when the exact directory is linked."""
         env = self._base_env(connected=[self.child_a])
         p = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--timeout", "1", "--poll", "0.5"],
@@ -914,10 +914,10 @@ function run(argv) {
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         logs = self._read_logs()
         self.assertEqual(len(logs), 1)
-        self.assertTrue(logs[0]["prompt"].startswith("读 .gemini-task/"))
+        self.assertTrue(logs[0]["prompt"].startswith("Read .gemini-task/"))
 
     def test_unconnected_dir_fails_fast_without_touching_ui(self):
-        """未命中任何已连接父目录且未传 --allow-open-panel 时直接退 13，不调用 dispatch。"""
+        """With no linked parent match and no --allow-open-panel, exit 13 directly without calling dispatch."""
         env = self._base_env(connected=[self.parent_a])
         p = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.unconnected), "--brief", str(self.brief), "--timeout", "1"],
@@ -925,10 +925,10 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 13, (p.stdout, p.stderr))
         self.assertIn("setup-roots", p.stderr)
-        self.assertEqual(self._read_logs(), [], "未授权目录不应调用 dispatch 碰 UI")
+        self.assertEqual(self._read_logs(), [], "an unauthorized directory must not call dispatch or touch the UI")
 
     def test_allow_open_panel_flag_passes_through(self):
-        """显式传 --allow-open-panel 时透传给 helper。"""
+        """Pass --allow-open-panel through to the helper when given explicitly."""
         env = self._base_env(connected=[self.parent_a])
         p = subprocess.run(
             [
@@ -943,7 +943,7 @@ function run(argv) {
         self.assertTrue(logs[0]["allow_open_panel"])
 
     def test_setup_roots_skips_already_connected(self):
-        """setup-roots 对已连接父目录返回 already_connected 且前台耗时 0。"""
+        """setup-roots returns already_connected for a linked parent with 0 foreground time."""
         env = self._base_env(connected=[self.parent_a])
         p = subprocess.run(
             [str(CLI_BIN), "setup-roots", str(self.parent_a), str(self.unconnected)],
@@ -954,7 +954,7 @@ function run(argv) {
         self.assertIn("mode=added", p.stdout)
 
     def test_dispatch_lock_serializes_concurrent_dispatches(self):
-        """多进程并发派发时 dispatch.lock 严格串行化 UI 派发阶段（时间区间不交叠）。"""
+        """With concurrent multi-process dispatch, dispatch.lock strictly serializes the UI dispatch phase (no overlapping time ranges)."""
         env = self._base_env(connected=[self.parent_a], extra={"FAKE_DISPATCH_DELAY": "0.35"})
         procs = [
             subprocess.Popen(
@@ -977,11 +977,11 @@ function run(argv) {
         for i in range(1, len(logs)):
             self.assertGreaterEqual(
                 logs[i]["t0"], logs[i - 1]["t1"] - 0.02,
-                f"dispatch.lock 未能串行化派发区间：{logs}",
+                f"dispatch.lock failed to serialize dispatch ranges: {logs}",
             )
 
     def test_dispatch_backup_skipped_recorded_in_state(self):
-        """派发阶段命中备份上限提示卡片并后台跳过时，状态文件记录 backup_skipped=true 且日志提示已跳过。"""
+        """When the backup-limit prompt card is hit during dispatch and skipped in the background, the state file records backup_skipped=true and the log notes the skip."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_DISPATCH_BACKUP_SKIPPED": "1"},
@@ -991,7 +991,7 @@ function run(argv) {
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("已后台跳过备份上限提示", p.stderr)
+        self.assertIn("backup-limit prompt skipped in the background", p.stderr)
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
         st = json.loads(state_files[0].read_text(encoding="utf-8"))
@@ -999,7 +999,7 @@ function run(argv) {
         self.assertEqual(st.get("backup_skipped_count"), 1)
 
     def test_polling_loop_dismisses_delayed_backup_prompt(self):
-        """派发后才弹出备份上限卡片时，等待轮询定期调用 dismiss-backup-prompt 后台点「继续」并恢复跑完。"""
+        """When the backup-limit card appears only after dispatch, the wait polling periodically calls dismiss-backup-prompt to click Continue in the background and resume to completion."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1014,10 +1014,10 @@ function run(argv) {
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("等待期间检测到备份上限提示", p.stderr)
+        self.assertIn("hit a backup-limit prompt while waiting", p.stderr)
         logs = self._read_logs()
         dismiss_calls = [r for r in logs if r["cmd"] == "dismiss-backup-prompt"]
-        self.assertGreaterEqual(len(dismiss_calls), 2, f"应至少巡检 2 次 dismiss-backup-prompt: {logs}")
+        self.assertGreaterEqual(len(dismiss_calls), 2, f"should poll dismiss-backup-prompt at least twice: {logs}")
         self.assertTrue(any(r["backup_skipped"] for r in dismiss_calls))
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
@@ -1028,7 +1028,7 @@ function run(argv) {
         self.assertIn("unblocked_after_backup_skip", result_file.read_text(encoding="utf-8"))
 
     def test_dismiss_backup_prompt_subcommand_cli(self):
-        """gemini-app-run dismiss-backup-prompt 子命令正确透传 helper 并输出 JSON。"""
+        """The gemini-app-run dismiss-backup-prompt subcommand passes through to the helper and outputs JSON correctly."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_DISMISS_HIT_ON_CALL": "1"},
@@ -1043,7 +1043,7 @@ function run(argv) {
         self.assertTrue(data["backup_skipped"])
 
     def test_pool_lease_reuses_idle_and_excludes_busy_and_other_mount(self):
-        """会话复用池防串话：活跃占用与其他父目录会话进 --exclude-conv，空闲同目录进 --preferred-conv，死进程租约自动回收。"""
+        """Conversation reuse pool cross-talk guard: active and other-parent conversations go to --exclude-conv, idle same-directory ones to --preferred-conv, and dead-process leases are reclaimed automatically."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         other_root = self.root / "other_root"
         other_root.mkdir(parents=True, exist_ok=True)
@@ -1053,14 +1053,14 @@ function run(argv) {
                 "sidebar.conversation.c_busy_live": {
                     "mount_dir": str(self.parent_a),
                     "status": "busy",
-                    "busy_pid": os.getpid(),  # 当前测试进程存活，应被排除
+                    "busy_pid": os.getpid(),  # the test process is alive, so this should be excluded
                     "turns": 1,
                     "last_used_ts": 100.0,
                 },
                 "sidebar.conversation.c_stale_dead": {
                     "mount_dir": str(self.parent_a),
                     "status": "busy",
-                    "busy_pid": 999999,  # 死 PID，应自动回收成空闲
+                    "busy_pid": 999999,  # dead PID, should be reclaimed to idle
                     "turns": 1,
                     "last_used_ts": 50.0,
                 },
@@ -1094,15 +1094,15 @@ function run(argv) {
         dispatch_logs = [r for r in logs if r["cmd"] == "dispatch"]
         self.assertEqual(len(dispatch_logs), 1, logs)
         rec = dispatch_logs[0]
-        # c_stale_dead 轮数=1 排在 c_idle_more_turns(轮数=5) 前面
+        # c_stale_dead with 1 turn sorts before c_idle_more_turns (5 turns)
         self.assertEqual(
             rec["preferred_convs"],
             ["sidebar.conversation.c_stale_dead", "sidebar.conversation.c_idle_more_turns"],
         )
-        # 活跃 busy 与其他父目录会话均被排除，杜绝串话与挂错目录
+        # active busy and other-parent conversations are both excluded, preventing cross-talk and wrong mounts
         self.assertIn("sidebar.conversation.c_busy_live", rec["excluded_convs"])
         self.assertIn("sidebar.conversation.c_other_root", rec["excluded_convs"])
-        # 任务结束后租约自动释放为 idle，turns 递增
+        # after the task ends the lease is released to idle and turns increments
         pool_after = json.loads(pool_file.read_text(encoding="utf-8"))
         e = pool_after["conversations"]["sidebar.conversation.c_stale_dead"]
         self.assertEqual(e["status"], "idle")
@@ -1110,7 +1110,7 @@ function run(argv) {
         self.assertEqual(e["turns"], 2)
 
     def test_pool_all_busy_retries_until_slot_free(self):
-        """当池内槽位全忙（pool_all_busy=true）时，派活循环自动等待并重试成功。"""
+        """When all pool slots are busy (pool_all_busy=true), the dispatch loop waits and retries successfully."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1124,10 +1124,10 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         logs = self._read_logs()
-        self.assertEqual(len(logs), 2, f"应先遇到全忙再重试成功：{logs}")
+        self.assertEqual(len(logs), 2, f"should hit all-busy first, then retry successfully: {logs}")
 
     def test_prepare_pool_and_pool_status_cli(self):
-        """prepare-pool 预建槽位写入 conv_pool.json，pool-status 正确展示。"""
+        """prepare-pool writes pre-created slots to conv_pool.json and pool-status displays them correctly."""
         env = self._base_env(connected=[self.parent_a])
         p1 = subprocess.run(
             [str(CLI_BIN), "prepare-pool", "--dir", str(self.parent_a), "--count", "2"],
@@ -1143,12 +1143,12 @@ function run(argv) {
         self.assertIn("sidebar.conversation.c_pool002", p2.stdout)
 
     def test_pool_free_subcommand(self):
-        """pool-free 毫秒级只读检查挂载父目录是否有 idle 对话：空池/全忙/未连退 1，有 idle 或死 PID 租约退 0，且不触碰 UI。"""
+        """pool-free does a millisecond read-only check of whether the mount parent has an idle conversation: empty/all-busy/unlinked exits 1; idle or a dead-PID lease exits 0, without touching the UI."""
         other_root = self.root / "other_root"
         other_root.mkdir(parents=True, exist_ok=True)
         env = self._base_env(connected=[self.parent_a, other_root])
 
-        # 1) 空池 -> 退 1
+        # 1) empty pool -> exit 1
         p_empty = subprocess.run(
             [str(CLI_BIN), "pool-free", "--dir", str(self.child_a), "--json"],
             env=env, capture_output=True, text=True,
@@ -1159,7 +1159,7 @@ function run(argv) {
         self.assertEqual(d_empty["free_count"], 0)
         self.assertEqual(d_empty["mount_dir"], str(self.parent_a))
 
-        # 2) 未连接目录 -> 退 1
+        # 2) unlinked directory -> exit 1
         p_unconn = subprocess.run(
             [str(CLI_BIN), "pool-free", "--dir", str(self.unconnected), "--json"],
             env=env, capture_output=True, text=True,
@@ -1168,7 +1168,7 @@ function run(argv) {
         d_unconn = json.loads(p_unconn.stdout.strip())
         self.assertEqual(d_unconn["mount_dir"], "")
 
-        # 3) parent_a 仅有活跃 busy 槽位，other_root 有 idle 槽位 -> parent_a 退 1，other_root 退 0
+        # 3) parent_a has only an active busy slot, other_root has an idle slot -> parent_a exits 1, other_root exits 0
         self.state_dir.mkdir(parents=True, exist_ok=True)
         pool_file = self.state_dir / "conv_pool.json"
         pool_file.write_text(json.dumps({
@@ -1200,7 +1200,7 @@ function run(argv) {
         )
         self.assertEqual(p_other.returncode, 0, (p_other.stdout, p_other.stderr))
 
-        # 4) 死 PID 的 busy 租约按 idle 算 -> 退 0
+        # 4) a busy lease with a dead PID counts as idle -> exit 0
         pool_file.write_text(json.dumps({
             "conversations": {
                 "sidebar.conversation.c_dead": {
@@ -1220,22 +1220,22 @@ function run(argv) {
         self.assertTrue(d_dead["ok"])
         self.assertEqual(d_dead["free_count"], 1)
 
-        # 全程不调用 dispatch / prepare-pool-slot 等 UI 操作
+        # no UI operations such as dispatch / prepare-pool-slot are called at all
         self.assertEqual(self._read_logs(), [])
 
     def test_allow_folder_menu_creates_registers_and_releases_pool_slot(self):
-        """带上 --allow-folder-menu 或环境变量现开新对话后，应登记进 conv_pool.json 并在完成后释放为 idle，后续派活直接复用；并发现开由 dispatch.lock 串行化。"""
+        """After opening a new chat with --allow-folder-menu or the environment variable, it should be registered in conv_pool.json and released to idle on completion for later dispatch to reuse; concurrent opens are serialized by dispatch.lock."""
         pool_file = self.state_dir / "conv_pool.json"
         env_base = self._base_env(connected=[self.parent_a], extra={"FAKE_SIMULATE_NEW_MENU": "1", "GEMINI_APP_RUN_RESERVE_SEC": "0"})
 
-        # 1) 空池不带授权 -> 失败退 13
+        # 1) empty pool without authorization -> fail, exit 13
         p_denied = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--timeout", "1", "--poll", "0.5"],
             env=env_base, capture_output=True, text=True,
         )
         self.assertEqual(p_denied.returncode, 13, (p_denied.stdout, p_denied.stderr))
 
-        # 2) 带 --allow-folder-menu -> 现开 c_new001，登记入池，完成后释放为 idle，turns=1
+        # 2) with --allow-folder-menu -> open c_new001, register it in the pool, release to idle on completion, turns=1
         p1 = subprocess.run(
             [
                 str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief),
@@ -1244,8 +1244,8 @@ function run(argv) {
             env=env_base, capture_output=True, text=True,
         )
         self.assertEqual(p1.returncode, 0, (p1.stdout, p1.stderr))
-        self.assertIn("模式=new_menu", p1.stderr)
-        self.assertIn("桌面恢复=True", p1.stderr)
+        self.assertIn("mode=new_menu", p1.stderr)
+        self.assertIn("desktop restore=True", p1.stderr)
         pool1 = json.loads(pool_file.read_text(encoding="utf-8"))
         self.assertIn("sidebar.conversation.c_new001", pool1["conversations"])
         e1 = pool1["conversations"]["sidebar.conversation.c_new001"]
@@ -1254,17 +1254,17 @@ function run(argv) {
         self.assertEqual(e1["busy_pid"], 0)
         self.assertEqual(e1["turns"], 1)
 
-        # 3) 再次派活（即使不带 --allow-folder-menu）直接复用刚入池的 c_new001
+        # 3) dispatch again (even without --allow-folder-menu) and reuse the just-registered c_new001
         p2 = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--timeout", "1", "--poll", "0.5"],
             env=env_base, capture_output=True, text=True,
         )
         self.assertEqual(p2.returncode, 0, (p2.stdout, p2.stderr))
-        self.assertIn("模式=reuse", p2.stderr)
+        self.assertIn("mode=reuse", p2.stderr)
         pool2 = json.loads(pool_file.read_text(encoding="utf-8"))
         self.assertEqual(pool2["conversations"]["sidebar.conversation.c_new001"]["turns"], 2)
 
-        # 4) 清空池，用环境变量 GEMINI_APP_RUN_ALLOW_FOLDER_MENU=1 并发 2 件现开 -> dispatch.lock 串行化，且两件各登记入池
+        # 4) clear the pool and concurrently open 2 with GEMINI_APP_RUN_ALLOW_FOLDER_MENU=1 -> dispatch.lock serializes, and both register in the pool
         pool_file.unlink()
         self.log_file.unlink()
         env_conc = self._base_env(
@@ -1292,7 +1292,7 @@ function run(argv) {
                     pr.kill()
         logs = sorted(self._read_logs(), key=lambda r: r["t0"])
         self.assertEqual(len(logs), 2)
-        self.assertGreaterEqual(logs[1]["t0"], logs[0]["t1"] - 0.02, f"并发建槽未串行：{logs}")
+        self.assertGreaterEqual(logs[1]["t0"], logs[0]["t1"] - 0.02, f"concurrent slot building was not serialized: {logs}")
         pool3 = json.loads(pool_file.read_text(encoding="utf-8"))
         self.assertGreaterEqual(len(pool3["conversations"]), 1)
         for entry in pool3["conversations"].values():
@@ -1300,8 +1300,8 @@ function run(argv) {
             self.assertEqual(entry["busy_pid"], 0)
 
     def test_desktop_restore_plan_and_state_recording(self):
-        """原生 gemini-ax-helper plan-desktop-restore 覆盖 4 种 Gemini 窗口原态与原非 Gemini 焦点恢复，且 CLI 任务状态文件完整记录。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """The native gemini-ax-helper plan-desktop-restore covers all 4 Gemini window states and restoring the previous non-Gemini focus, and the CLI task state file records everything."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         cases = [
             ("minimized", True, True, ["minimize_gemini", "reactivate_prev_app", "restore_prev_focus"]),
             ("hidden", True, False, ["hide_gemini", "reactivate_prev_app"]),
@@ -1321,7 +1321,7 @@ function run(argv) {
             self.assertEqual(data["restore_steps"], expected_steps, (state_name, data))
             self.assertEqual(data["desktop_restored"], bool(expected_steps))
 
-        # 验证 CLI 在 new_menu 派发后把恢复字段落入任务状态 JSON
+        # Verify the CLI writes the restore fields into the task state JSON after a new_menu dispatch
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1346,69 +1346,69 @@ function run(argv) {
         self.assertAlmostEqual(st.get("restore_sec"), 0.05, places=3)
 
     def test_ax_helper_static_safety_invariants(self):
-        """静态护栏：ax_helper.swift 与 gemini-app-run 禁止对 Gemini 调用 AXRaise/activate/unhide/NSApp.activate/不带 -g 的 open；仅允许隔离函数 restorePreviousNonGeminiApp 在排除 Gemini 后切回原非 Gemini 应用。"""
+        """Static guard: ax_helper.swift and gemini-app-run must not call AXRaise/activate/unhide/NSApp.activate/open without -g on Gemini; only the isolated restorePreviousNonGeminiApp may switch back to the previous non-Gemini app after excluding Gemini."""
         src = HELPER_SRC.read_text(encoding="utf-8")
         cli_src = CLI_BIN.read_text(encoding="utf-8")
         code_only = "\n".join(re.sub(r"//.*", "", ln) for ln in src.splitlines())
         cli_code_only = "\n".join(re.sub(r"#.*", "", ln) for ln in cli_src.splitlines())
         combined = code_only + "\n" + cli_code_only
 
-        # 严格禁止窗口抬升/取消隐藏/NSApp.activate
-        self.assertIsNone(re.search(r"AXRaise", combined, re.IGNORECASE), "禁止出现 AXRaise / kAXRaiseAction")
-        self.assertIsNone(re.search(r"unhide", combined, re.IGNORECASE), "禁止出现 unhide")
-        self.assertIsNone(re.search(r"NSApp\s*\.\s*activate|NSApp\s+activate", combined, re.IGNORECASE), "禁止出现 NSApp activate")
+        # Strictly forbid window raising/unhiding/NSApp.activate
+        self.assertIsNone(re.search(r"AXRaise", combined, re.IGNORECASE), "AXRaise / kAXRaiseAction must not appear")
+        self.assertIsNone(re.search(r"unhide", combined, re.IGNORECASE), "unhide must not appear")
+        self.assertIsNone(re.search(r"NSApp\s*\.\s*activate|NSApp\s+activate", combined, re.IGNORECASE), "NSApp activate must not appear")
 
-        # 校验唯一允许 activate 的隔离函数 restorePreviousNonGeminiApp 必须显式排除 Gemini，其余任何位置严禁出现 activate
+        # Verify the only function allowed to call activate, restorePreviousNonGeminiApp, explicitly excludes Gemini; activate must not appear anywhere else
         helper_fn_match = re.search(
             r"func\s+restorePreviousNonGeminiApp\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}",
             code_only,
             re.DOTALL,
         )
-        self.assertIsNotNone(helper_fn_match, "缺少隔离函数 restorePreviousNonGeminiApp")
+        self.assertIsNotNone(helper_fn_match, "missing isolated function restorePreviousNonGeminiApp")
         helper_fn_body = helper_fn_match.group(0)
-        self.assertIn("prevApp.bundleIdentifier != kGeminiBundleID", helper_fn_body, "restorePreviousNonGeminiApp 必须排除 kGeminiBundleID")
-        self.assertIn("prevApp.processIdentifier != geminiPID", helper_fn_body, "restorePreviousNonGeminiApp 必须排除 geminiPID")
+        self.assertIn("prevApp.bundleIdentifier != kGeminiBundleID", helper_fn_body, "restorePreviousNonGeminiApp must exclude kGeminiBundleID")
+        self.assertIn("prevApp.processIdentifier != geminiPID", helper_fn_body, "restorePreviousNonGeminiApp must exclude geminiPID")
         code_without_restore_fn = code_only[:helper_fn_match.start()] + code_only[helper_fn_match.end():]
         self.assertIsNone(
             re.search(r"\bactivate\w*", code_without_restore_fn + "\n" + cli_code_only, re.IGNORECASE),
-            "除 restorePreviousNonGeminiApp 外，严禁在任何其他位置出现 activate",
+            "activate must not appear anywhere except restorePreviousNonGeminiApp",
         )
 
-        # 检查所有 /usr/bin/open 调用必须携带 -g
+        # Check that every /usr/bin/open call carries -g
         for m in re.finditer(r'runProcess\s*\(\s*"/usr/bin/open"\s*,\s*\[([^\]]*)\]', code_only):
             arg_list = m.group(1)
-            self.assertIn('"-g"', arg_list, f"发现不带 -g 的 open 调用：{m.group(0)}")
-        self.assertIsNone(re.search(r'\["open"\s*,(?![^\]]*"-g")', cli_code_only), "CLI 中禁止不带 -g 的 open 调用")
+            self.assertIn('"-g"', arg_list, f"found an open call without -g: {m.group(0)}")
+        self.assertIsNone(re.search(r'\["open"\s*,(?![^\]]*"-g")', cli_code_only), "open calls without -g are forbidden in the CLI")
 
-        # 禁止模拟鼠标移动
-        self.assertNotIn("CGWarpMouseCursorPosition", code_only, "禁止使用 CGWarpMouseCursorPosition 移动鼠标")
-        self.assertNotIn("mouseEventSource", code_only, "禁止构造 CGEvent 鼠标事件")
+        # Forbid simulating mouse movement
+        self.assertNotIn("CGWarpMouseCursorPosition", code_only, "CGWarpMouseCursorPosition must not be used to move the mouse")
+        self.assertNotIn("mouseEventSource", code_only, "CGEvent mouse events must not be constructed")
 
-        # 核心功能与护栏保留
-        self.assertIn("backup_skipped", code_only, "ax_helper.swift 需在 JSONResult 中输出 backup_skipped")
-        self.assertIn("dismiss-backup-prompt", code_only, "ax_helper.swift 需提供 dismiss-backup-prompt 子命令")
-        self.assertIn("tab_stop_继续", code_only, "ax_helper.swift 需支持后台点击 tab_stop_继续")
-        self.assertIn("selectReusableMountedConversation", code_only, "ax_helper.swift 需支持零弹窗复用已挂载会话")
-        self.assertIn("captureDesktopSnapshot", code_only, "ax_helper.swift 需在文件夹菜单建槽前拍摄桌面快照")
-        self.assertIn("restoreDesktopAfterFolderMenu", code_only, "ax_helper.swift 需在文件夹菜单建槽后恢复桌面")
-        self.assertIn("findSplitGroupPanes", code_only, "ax_helper.swift 需过滤 AXSplitter 定位侧栏与内容容器")
-        self.assertIn('"AXSplitter"', code_only, "ax_helper.swift 需显式过滤 AXSplitter")
-        self.assertIn("checkAccessibilityTrustedForGemini", code_only, "ax_helper.swift 需支持 macOS 27.3 按应用授权检测")
-        self.assertIn('"kAXTrustedCheckOptionTargetBundleIdentifier"', code_only, "ax_helper.swift 需用 dlsym 动态查找 27.3 权限键")
+        # Core features and guards retained
+        self.assertIn("backup_skipped", code_only, "ax_helper.swift must output backup_skipped in JSONResult")
+        self.assertIn("dismiss-backup-prompt", code_only, "ax_helper.swift must provide the dismiss-backup-prompt subcommand")
+        self.assertIn("tab_stop_继续", code_only, "ax_helper.swift must support clicking tab_stop_继续 in the background")
+        self.assertIn("selectReusableMountedConversation", code_only, "ax_helper.swift must support zero-popup reuse of mounted conversations")
+        self.assertIn("captureDesktopSnapshot", code_only, "ax_helper.swift must snapshot the desktop before folder-menu slot building")
+        self.assertIn("restoreDesktopAfterFolderMenu", code_only, "ax_helper.swift must restore the desktop after folder-menu slot building")
+        self.assertIn("findSplitGroupPanes", code_only, "ax_helper.swift must filter AXSplitter to locate the sidebar and content containers")
+        self.assertIn('"AXSplitter"', code_only, "ax_helper.swift must explicitly filter AXSplitter")
+        self.assertIn("checkAccessibilityTrustedForGemini", code_only, "ax_helper.swift must support macOS 27.3 per-app authorization detection")
+        self.assertIn('"kAXTrustedCheckOptionTargetBundleIdentifier"', code_only, "ax_helper.swift must look up the 27.3 permission key dynamically with dlsym")
         self.assertIsNone(
             re.search(r'(?<!")kAXTrustedCheckOptionTargetBundleIdentifier(?!")', code_only),
-            "禁止直接硬引用 kAXTrustedCheckOptionTargetBundleIdentifier，以免低版本 macOS SDK 编译失败",
+            "kAXTrustedCheckOptionTargetBundleIdentifier must not be hard-referenced, to avoid compile failures on older macOS SDKs",
         )
-        self.assertIn("findRenameSheetOrDialog", code_only, "ax_helper.swift 需支持重命名弹窗查找")
-        self.assertIn("dismissRenameDialogIfPresent", code_only, "ax_helper.swift 需在重命名失败时关闭残留弹窗")
-        self.assertIn("func findStopButton(", code_only, "ax_helper.swift 需提供内容区限定版 findStopButton")
-        self.assertIn("func findSendButton(", code_only, "ax_helper.swift 需提供内容区限定版 findSendButton")
-        self.assertIn("func isPasswordRequired(", code_only, "ax_helper.swift 需区分真密码锁屏与免密宽限期")
-        self.assertIn("func wakeDisplayAndDismissGraceLockIfSafe(", code_only, "ax_helper.swift 需提供免密宽限期安全唤醒")
-        self.assertIn("func readScreenLockSleepSnapshot(", code_only, "ax_helper.swift 需通过原子快照消除锁屏状态双次读取撕裂")
-        self.assertIn("func runSafeWakeLoop", code_only, "ax_helper.swift 需提供带过渡期防抖与真锁屏零延迟中止的唤醒状态机")
+        self.assertIn("findRenameSheetOrDialog", code_only, "ax_helper.swift must support finding the rename sheet")
+        self.assertIn("dismissRenameDialogIfPresent", code_only, "ax_helper.swift must close a leftover rename popup on failure")
+        self.assertIn("func findStopButton(", code_only, "ax_helper.swift must provide a content-scoped findStopButton")
+        self.assertIn("func findSendButton(", code_only, "ax_helper.swift must provide a content-scoped findSendButton")
+        self.assertIn("func isPasswordRequired(", code_only, "ax_helper.swift must distinguish a real password lock from the password-free grace period")
+        self.assertIn("func wakeDisplayAndDismissGraceLockIfSafe(", code_only, "ax_helper.swift must provide a safe wake for the password-free grace period")
+        self.assertIn("func readScreenLockSleepSnapshot(", code_only, "ax_helper.swift must use an atomic snapshot to avoid torn double reads of the lock state")
+        self.assertIn("func runSafeWakeLoop", code_only, "ax_helper.swift must provide a wake state machine with transition debounce and zero-delay abort on a real lock")
 
-        # 校验顶层常量旁带 依据: / 实测: / 未验证: 标注
+        # Verify top-level constants carry Basis: / verified: / unverified: annotations
         const_lines = [
             ln for ln in src.splitlines()[:60]
             if re.match(r"^let\s+k[A-Z]\w+", ln)
@@ -1418,18 +1418,18 @@ function run(argv) {
             if ln.rstrip().endswith("["):
                 continue
             self.assertTrue(
-                ("依据:" in ln or "实测:" in ln or "未验证:" in ln),
-                f"常量缺少依据标注：{ln}",
+                ("Basis:" in ln or "verified:" in ln or "unverified:" in ln),
+                f"constant is missing a basis annotation: {ln}",
             )
 
 
     def test_continue_once_when_conv_stopped_without_done_then_succeeds(self):
-        """对话不再进行中且 result.md 无 DONE 时，向同一会话发续跑指令；收到 DONE 后正常退 0。"""
+        """When the conversation is no longer in progress and result.md has no DONE, send a continue to the same conversation; exit 0 normally once DONE arrives."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_cont001",
-                "FAKE_INITIAL_PARTIAL_RESULT": "已完成 2/8 项，回合提前结束\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "2/8 items done, turn ended early\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_DONE_ON_CALL": "1",
                 "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
@@ -1443,10 +1443,10 @@ function run(argv) {
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         logs = self._read_logs()
         cont_calls = [r for r in logs if r["cmd"] == "continue-conv"]
-        self.assertEqual(len(cont_calls), 1, f"应只续跑 1 次: {logs}")
+        self.assertEqual(len(cont_calls), 1, f"should continue exactly once: {logs}")
         self.assertEqual(cont_calls[0]["conv_id"], "sidebar.conversation.c_cont001")
         self.assertEqual(cont_calls[0]["mount_dir"], str(self.parent_a))
-        self.assertIn("继续按", cont_calls[0]["prompt"])
+        self.assertIn("Continue with the remaining items", cont_calls[0]["prompt"])
         self.assertIn("brief.md", cont_calls[0]["prompt"])
         self.assertIn("result.md", cont_calls[0]["prompt"])
         self.assertIn("DONE", cont_calls[0]["prompt"])
@@ -1459,12 +1459,12 @@ function run(argv) {
         self.assertTrue(result_file.read_text(encoding="utf-8").strip().endswith("DONE"))
 
     def test_continue_exhausted_after_two_attempts_exits_distinct_from_timeout(self):
-        """续跑 2 次后仍无 DONE 且对话再次结束时，退出码 16（区别于超时 124），不再发第 3 次续跑，并释放池租约。"""
+        """After 2 continues with still no DONE and the conversation ending again, exit code 16 (distinct from timeout 124), with no third continue, and release the pool lease."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_cont002",
-                "FAKE_INITIAL_PARTIAL_RESULT": "已完成 1/8 项\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "1/8 items done\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_DONE_ON_CALL": "0",
                 "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
@@ -1479,7 +1479,7 @@ function run(argv) {
         self.assertNotEqual(p.returncode, 124)
         logs = self._read_logs()
         cont_calls = [r for r in logs if r["cmd"] == "continue-conv"]
-        self.assertEqual(len(cont_calls), 2, f"最多续跑 2 次: {logs}")
+        self.assertEqual(len(cont_calls), 2, f"at most 2 continues: {logs}")
         self.assertTrue(all(r["conv_id"] == "sidebar.conversation.c_cont002" for r in cont_calls))
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
@@ -1493,7 +1493,7 @@ function run(argv) {
         self.assertEqual(entry["busy_pid"], 0)
 
     def test_no_continue_while_conv_in_progress(self):
-        """对话仍在进行中（conv-status 返回 in_progress=true）时绝不误发续跑，直到正常写 DONE 退 0。"""
+        """While the conversation is still in progress (conv-status returns in_progress=true), never send a continue by mistake, until it writes DONE and exits 0."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1512,8 +1512,8 @@ function run(argv) {
         logs = self._read_logs()
         status_calls = [r for r in logs if r["cmd"] == "conv-status"]
         cont_calls = [r for r in logs if r["cmd"] == "continue-conv"]
-        self.assertGreaterEqual(len(status_calls), 2, f"应多次检查 conv-status: {logs}")
-        self.assertEqual(len(cont_calls), 0, f"对话进行中不应触发续跑: {logs}")
+        self.assertGreaterEqual(len(status_calls), 2, f"should check conv-status several times: {logs}")
+        self.assertEqual(len(cont_calls), 0, f"a conversation in progress must not trigger a continue: {logs}")
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
         st = json.loads(state_files[0].read_text(encoding="utf-8"))
@@ -1521,12 +1521,12 @@ function run(argv) {
         self.assertEqual(st.get("status"), "done")
 
     def test_continue_press_error_but_already_selected_proceeds(self):
-        """AXPress 返回 -25205 但会话已选中时，照常发送续跑提示并完成任务。"""
+        """When AXPress returns -25205 but the conversation is already selected, send the continue prompt as usual and complete the task."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_918904a58cc4b3ba",
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写完\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, not finished\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_PRESS_ERR": "-25205",
                 "FAKE_CONTINUE_ALREADY_SELECTED": "1",
@@ -1551,12 +1551,12 @@ function run(argv) {
         self.assertIsNone(st.get("last_continue_error"))
 
     def test_continue_press_error_and_not_selected_reports_error_without_sending(self):
-        """AXPress 返回 -25205 且会话未选中时，报错不发续跑提示、continue_count 保持 0 且记录 last_continue_error。"""
+        """When AXPress returns -25205 and the conversation is not selected, report an error without sending a continue, keep continue_count at 0, and record last_continue_error."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_unselected",
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写完\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, not finished\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_PRESS_ERR": "-25205",
                 "FAKE_CONTINUE_ALREADY_SELECTED": "0",
@@ -1578,12 +1578,12 @@ function run(argv) {
         self.assertFalse(result_path.read_text(encoding="utf-8").strip().endswith("DONE"))
 
     def test_sidebar_scroll_finds_old_conv_and_restores_position(self):
-        """侧栏可视区找不到老会话时滚动查找并恢复滚动位置，成功触发续跑并完成。"""
+        """When the old conversation is not in the visible sidebar area, scroll to find it and restore the scroll position, successfully triggering a continue and completing."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_old_scrolled",
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["scrolled_idle"]),
                 "FAKE_CONTINUE_SCROLLED": "1",
                 "FAKE_SCROLL_BEFORE": "0.25",
@@ -1608,7 +1608,7 @@ function run(argv) {
         self.assertAlmostEqual(cont_calls[0]["sidebar_scroll_before"], cont_calls[0]["sidebar_scroll_after"], places=4)
 
     def test_conv_not_found_marks_app_state_lost_after_threshold(self):
-        """conv_found 连续为 false 超过阈值且任务目录无文件变动时，状态文件记录 app_state=lost 并打一行日志。"""
+        """When conv_found stays false past the threshold and the task directory has no file change, the state file records app_state=lost and a log line is printed."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1631,7 +1631,7 @@ function run(argv) {
         self.assertTrue(bool(st.get("app_state_lost_at")))
 
     def test_in_progress_writes_alive_heartbeat_and_app_state_fields(self):
-        """conv-status 返回 in_progress=true 时刷新任务目录 .alive 心跳并写入 app_state/continue_count/app_checked_at；完成后切为 done。"""
+        """When conv-status returns in_progress=true, refresh the task directory .alive heartbeat and write app_state/continue_count/app_checked_at; switch to done on completion."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -1681,11 +1681,11 @@ function run(argv) {
                 proc.kill()
 
         self.assertEqual(proc.returncode, 0, (out, err))
-        self.assertGreaterEqual(len(seen_alive_ts), 2, f".alive 心跳应随 in_progress 持续刷新: {seen_alive_ts}")
-        self.assertTrue(seen_working_state, "运行中状态文件应包含 app_state=working / continue_count=0 / app_checked_at")
+        self.assertGreaterEqual(len(seen_alive_ts), 2, f"the .alive heartbeat should keep refreshing while in_progress: {seen_alive_ts}")
+        self.assertTrue(seen_working_state, "the running state file should contain app_state=working / continue_count=0 / app_checked_at")
         result_path = Path(out.strip())
         alive_path = result_path.parent / ".alive"
-        self.assertTrue(alive_path.is_file(), f"缺少心跳文件 {alive_path}")
+        self.assertTrue(alive_path.is_file(), f"missing heartbeat file {alive_path}")
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
         st = json.loads(state_files[0].read_text(encoding="utf-8"))
@@ -1694,14 +1694,14 @@ function run(argv) {
         self.assertTrue(bool(st.get("app_checked_at")))
 
     def test_tool_confirmation_approved_only_in_live_poll(self):
-        """活动任务获准点击工具确认，普通状态检查保持只读。"""
+        """An active task is allowed to click the tool confirmation; normal status checks stay read-only."""
         cid = "sidebar.conversation.c_tool_confirm"
         env = self._base_env(connected=[self.parent_a], extra={
             "FAKE_SKIP_INITIAL_RESULT": "1",
             "FAKE_CONV_ID": cid,
             "FAKE_CONV_STATUS_SEQ": json.dumps(["tool_confirmation", "busy_and_done"]),
             "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
-            # 依据: 缩短假 helper 的状态轮询时间。
+            # Basis: shorten the fake helper status polling time.
             "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "0.2",
             "GEMINI_APP_RUN_NEEDS_ATTENTION_SEC": "0.3",
         })
@@ -1709,7 +1709,7 @@ function run(argv) {
                             "--timeout", "0.1", "--poll", "0.2"], env=env,
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn(f"会话 {cid} 已允许工具 Start Process", p.stderr)
+        self.assertIn(f"conversation {cid} allowed tool Start Process", p.stderr)
         calls = [item for item in self._read_logs() if item["cmd"] == "conv-status"]
         self.assertTrue(calls[0]["tool_allowed"], calls)
         self.assertFalse(calls[1]["tool_allowed"], calls)
@@ -1719,7 +1719,7 @@ function run(argv) {
 
     def test_file_progress_defers_resume_when_sidebar_says_idle(self):
         env = self._base_env(connected=[self.parent_a], extra={
-            # 依据: 一次模拟工作目录变动后，第二次状态探查由假 helper 写 DONE。
+            # Basis: after simulating one working-directory change, the second status probe has the fake helper write DONE.
             "FAKE_SKIP_INITIAL_RESULT": "1",
             "FAKE_CONV_STATUS_SEQ": json.dumps(["idle_with_file_progress", "busy_and_done"]),
             "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
@@ -1733,7 +1733,7 @@ function run(argv) {
 
     def test_dispatch_queue_does_not_consume_run_budget(self):
         env = self._base_env(connected=[self.parent_a], extra={
-            # 依据: 1.3 秒派发慢于 0.6 秒执行预算；派发后 fake 立即交 DONE。
+            # Basis: a 1.3s dispatch is slower than the 0.6s execution budget; the fake hands back DONE right after dispatch.
             "FAKE_DISPATCH_DELAY": "1.3",
         })
         p = subprocess.run([str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief),
@@ -1745,7 +1745,7 @@ function run(argv) {
         self.assertAlmostEqual(state["deadline_ts"] - state["dispatched_at"], 0.6, places=2)
 
     def test_needs_attention_timeout_exits_17_without_alive_heartbeat(self):
-        """需要注意持续超时退 17、不写 .alive 心跳、记录 app_state=needs_attention 且不触发续跑。"""
+        """A needs-attention timeout exits 17, does not write the .alive heartbeat, records app_state=needs_attention, and does not trigger a continue."""
         conv_id = "sidebar.conversation.c_attn_timeout"
         env = self._base_env(
             connected=[self.parent_a],
@@ -1764,7 +1764,7 @@ function run(argv) {
             text=True,
         )
         self.assertEqual(proc.returncode, 17, (proc.stdout, proc.stderr))
-        self.assertIn(f"Gemini App 对话在等人确认(需要注意),会话 {conv_id}", proc.stderr)
+        self.assertIn(f"the Gemini App conversation is waiting for confirmation (needs attention), conversation {conv_id}", proc.stderr)
 
         events = self._read_logs()
         status_events = [e for e in events if e.get("cmd") == "conv-status"]
@@ -1781,7 +1781,7 @@ function run(argv) {
             self.assertLessEqual(
                 alive_ts,
                 status_events[0]["t"],
-                f"needs_attention 期间不得刷新 .alive 心跳: alive_ts={alive_ts}, first_status={status_events[0]['t']}",
+                f"the .alive heartbeat must not refresh during needs_attention: alive_ts={alive_ts}, first_status={status_events[0]['t']}",
             )
 
         state_files = list((self.state_dir / "tasks").glob("*.json"))
@@ -1796,7 +1796,7 @@ function run(argv) {
         self.assertEqual(pool["conversations"][conv_id]["status"], "idle")
 
     def test_needs_attention_recovers_to_in_progress_and_completes(self):
-        """需要注意后在阈值内恢复进行中，重置计时、恢复 .alive 心跳并正常完成退 0。"""
+        """After needs-attention, recovering to in-progress within the threshold resets the timer, resumes the .alive heartbeat, and completes normally with exit 0."""
         conv_id = "sidebar.conversation.c_attn_recover"
         env = self._base_env(
             connected=[self.parent_a],
@@ -1826,9 +1826,9 @@ function run(argv) {
 
         result_path = Path(proc.stdout.strip())
         alive_path = result_path.parent / ".alive"
-        self.assertTrue(alive_path.is_file(), "恢复进行中后应写入 .alive 心跳")
+        self.assertTrue(alive_path.is_file(), "the .alive heartbeat should be written after recovering to in-progress")
         alive_ts = float(alive_path.read_text(encoding="utf-8").strip())
-        self.assertGreaterEqual(alive_ts, status_events[1]["t"], "恢复进行中后应刷新 .alive 心跳时间戳")
+        self.assertGreaterEqual(alive_ts, status_events[1]["t"], "the .alive heartbeat timestamp should refresh after recovering to in-progress")
 
         state_files = list((self.state_dir / "tasks").glob("*.json"))
         self.assertEqual(len(state_files), 1)
@@ -1838,7 +1838,7 @@ function run(argv) {
         self.assertNotIn("needs_attention_since", st)
 
     def test_pool_selection_skips_needs_attention_in_progress_and_unfinished_convs(self):
-        """选对话时排除 needs_attention、in_progress 及上一件未写 DONE 的旧对话，仅选健康候选。"""
+        """Conversation selection excludes needs_attention, in_progress, and old conversations whose previous item has no DONE, choosing only healthy candidates."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         mount = str(self.parent_a.resolve())
         pool_data = {
@@ -1896,7 +1896,7 @@ function run(argv) {
         self.assertEqual(pool_after["conversations"]["sidebar.conversation.c_good"]["last_outcome"], "done")
 
     def test_continue_send_fails_3_times_redispatches_new_conv_once_and_succeeds(self):
-        """续跑连续发送 3 次失败（退出码 0）⇒ 改开新对话重派一次并成功写 DONE 退 0。"""
+        """After 3 consecutive continue-send failures (exit code 0), redispatch once in a new chat and successfully write DONE, exit 0."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         old_cid = "sidebar.conversation.c_stuck001"
         mount = str(self.parent_a.resolve())
@@ -1912,7 +1912,7 @@ function run(argv) {
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": old_cid,
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写 DONE\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, no DONE written\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_FAIL_CODE0": "1",
                 "FAKE_SIMULATE_NEW_MENU": "1",
@@ -1948,7 +1948,7 @@ function run(argv) {
         self.assertTrue(pool_after["conversations"]["sidebar.conversation.c_new001"]["last_done"])
 
     def test_continue_redispatch_fail_exits_immediately_without_timeout(self):
-        """续跑连续 3 次失败后改开新对话重派仍失败 ⇒ 立刻按现有退出码 14 交回，不空等到超时。"""
+        """After 3 consecutive continue failures, redispatching in a new chat also fails => hand back at once with the existing exit code 14, without waiting out the timeout."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         old_cid = "sidebar.conversation.c_stuck002"
         mount = str(self.parent_a.resolve())
@@ -1964,7 +1964,7 @@ function run(argv) {
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": old_cid,
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写 DONE\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, no DONE written\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_FAIL_CODE0": "1",
                 "FAKE_SIMULATE_NEW_MENU": "1",
@@ -1982,7 +1982,7 @@ function run(argv) {
         )
         elapsed = time.time() - t0
         self.assertEqual(proc.returncode, 14, (proc.stdout, proc.stderr))
-        self.assertLess(elapsed, 15.0, f"不应空等到超时，实际耗时 {elapsed:.1f}s")
+        self.assertLess(elapsed, 15.0, f"should not wait out the timeout; actual {elapsed:.1f}s")
         logs = self._read_logs()
         self.assertEqual(len([e for e in logs if e.get("cmd") == "continue-conv"]), 3, logs)
         self.assertEqual(len([e for e in logs if e.get("cmd") == "dispatch"]), 2, logs)
@@ -1991,7 +1991,7 @@ function run(argv) {
         self.assertEqual(st.get("redispatch_count"), 1)
 
     def test_continue_fails_again_on_new_conv_exits_16_without_second_redispatch(self):
-        """换新对话后新对话也连续 3 次续跑发送失败 ⇒ 不再二次换对话，直接退 16 交回，不空等到超时。"""
+        """After switching to a new chat, if it also has 3 consecutive continue-send failures => do not switch again; exit 16 and hand back without waiting out the timeout."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         old_cid = "sidebar.conversation.c_stuck003"
         mount = str(self.parent_a.resolve())
@@ -2007,7 +2007,7 @@ function run(argv) {
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": old_cid,
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写 DONE\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, no DONE written\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_FAIL_CODE0": "1",
                 "FAKE_SIMULATE_NEW_MENU": "1",
@@ -2023,7 +2023,7 @@ function run(argv) {
         )
         elapsed = time.time() - t0
         self.assertEqual(proc.returncode, 16, (proc.stdout, proc.stderr))
-        self.assertLess(elapsed, 15.0, f"不应空等到超时，实际耗时 {elapsed:.1f}s")
+        self.assertLess(elapsed, 15.0, f"should not wait out the timeout; actual {elapsed:.1f}s")
         logs = self._read_logs()
         self.assertEqual(len([e for e in logs if e.get("cmd") == "dispatch"]), 2, logs)
         self.assertEqual(len([e for e in logs if e.get("cmd") == "continue-conv"]), 6, logs)
@@ -2045,14 +2045,14 @@ function run(argv) {
         }, ensure_ascii=False), encoding="utf-8")
 
     def test_continue_maybe_sent_never_redispatches_new_conv(self):
-        """续跑提示发送后未确认但可能已发出（MAYBE_SENT）⇒ 按已续跑计数，不累计失败、不改开新对话重派。"""
+        """When a continue prompt is unconfirmed but may have been sent (MAYBE_SENT) => count it as continued, without accumulating failures or redispatching in a new chat."""
         old_cid = "sidebar.conversation.c_maybe001"
         self._seed_pool_with_conv(old_cid)
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": old_cid,
-                "FAKE_INITIAL_PARTIAL_RESULT": "第一段已完成，未写 DONE\n",
+                "FAKE_INITIAL_PARTIAL_RESULT": "first part done, no DONE written\n",
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["idle"]),
                 "FAKE_CONTINUE_MAYBE_SENT": "1",
                 "FAKE_SIMULATE_NEW_MENU": "1",
@@ -2072,10 +2072,10 @@ function run(argv) {
         self.assertNotEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("redispatch_count", 0), 0)
-        self.assertIn("可能已在会话", proc.stderr)
+        self.assertIn("may already have been sent in conversation", proc.stderr)
 
     def test_dispatch_maybe_sent_does_not_redispatch_new_conv(self):
-        """首次派发发送后未确认但可能已发出（MAYBE_SENT）⇒ 不改开新对话重派，直接以 14 交回，避免同一任务进两个对话。"""
+        """When the first dispatch send is unconfirmed but may have been sent (MAYBE_SENT) => do not redispatch in a new chat; hand back with 14 to avoid the same task entering two conversations."""
         self._seed_pool_with_conv("sidebar.conversation.c_maybe002")
         env = self._base_env(
             connected=[self.parent_a],
@@ -2099,7 +2099,7 @@ function run(argv) {
         self.assertEqual(len([e for e in logs if e.get("cmd") == "dispatch"]), 1, logs)
 
     def test_followup_same_conv_succeeds(self):
-        """追问(--conv-id)校验健康后在同一对话发送追问并产出新 result.md。"""
+        """After --conv-id verifies health, send a follow-up in the same conversation and produce a new result.md."""
         cid = "sidebar.conversation.c_fu001"
         env = self._base_env(
             connected=[self.parent_a],
@@ -2109,7 +2109,7 @@ function run(argv) {
                 "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
             },
         )
-        # 依据: 单元测试用 1 分钟超时和 0.2s 轮询保证快速结束。
+        # Basis: the unit test uses a 1-minute timeout and 0.2s polling for a quick finish.
         p = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--conv-id", cid, "--timeout", "1", "--poll", "0.2"],
             env=env, capture_output=True, text=True,
@@ -2119,16 +2119,16 @@ function run(argv) {
         cont_calls = [r for r in logs if r["cmd"] == "continue-conv"]
         self.assertEqual(len(cont_calls), 1, logs)
         self.assertEqual(cont_calls[0]["conv_id"], cid)
-        self.assertIn("【追问】", cont_calls[0]["prompt"])
+        self.assertIn("[Follow-up]", cont_calls[0]["prompt"])
         self.assertIn("DONE", cont_calls[0]["prompt"])
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("dispatch_mode"), "followup")
         self.assertEqual(st.get("conv_id"), cid)
 
     def test_followup_unhealthy_conv_rejected(self):
-        """目标会话处于需要注意 / 在跑 / 找不到时，conv-health 与 --conv-id 均拒绝并提示改用新派。"""
+        """When the target conversation is needs-attention / running / not found, both conv-health and --conv-id reject it and suggest a new dispatch."""
         cid = "sidebar.conversation.c_bad001"
-        # 依据: 17=需要注意、18=在跑或找不到，均应拒绝追问。
+        # Basis: 17=needs attention, 18=running or not found; both should reject a follow-up.
         for status_token, expect_rc in (("needs_attention", 17), ("busy", 18), ("not_found", 18)):
             env = self._base_env(
                 connected=[self.parent_a],
@@ -2136,16 +2136,16 @@ function run(argv) {
             )
             p1 = subprocess.run([str(CLI_BIN), "conv-health", "--conv-id", cid], env=env, capture_output=True, text=True)
             self.assertEqual(p1.returncode, expect_rc, (status_token, p1.stdout, p1.stderr))
-            self.assertIn("请改用新派", p1.stderr)
+            self.assertIn("dispatch a new one instead", p1.stderr)
             p2 = subprocess.run(
                 [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--conv-id", cid, "--timeout", "1", "--poll", "0.2"],
                 env=env, capture_output=True, text=True,
             )
             self.assertEqual(p2.returncode, expect_rc, (status_token, p2.stdout, p2.stderr))
-            self.assertIn("请改用新派", p2.stderr)
+            self.assertIn("dispatch a new one instead", p2.stderr)
 
     def test_steer_file_stops_and_sends_new_instruction(self):
-        """中途插话(--steer-file): 先 conv-status 确认在跑，再 stop-conv，再 continue-conv 发「停下手上的,改做:」，原进程收结果。"""
+        """Mid-task steer (--steer-file): first conv-status confirms it is running, then stop-conv, then continue-conv sends the steer text; the original process collects the result."""
         cid = "sidebar.conversation.c_steer001"
         steer_file = self.root / "steer-now"
         env = self._base_env(
@@ -2156,7 +2156,7 @@ function run(argv) {
                 "FAKE_CONV_STATUS_SEQ": json.dumps(["busy"]),
                 "FAKE_CONTINUE_DONE_ON_CALL": "1",
                 "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
-                # 依据: 调大续跑巡检间隔，确保本次 continue-conv 完全由 steer 触发。
+                # Basis: raise the continue-poll interval so this continue-conv is triggered entirely by steer.
                 "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "60",
             },
         )
@@ -2165,11 +2165,11 @@ function run(argv) {
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
-            # 依据: 最多等 5 秒待派发完成写状态文件后注入 steer-now。
+            # Basis: wait up to 5 seconds for dispatch to write the state file, then inject steer-now.
             deadline = time.time() + 5.0
             while time.time() < deadline and not list((self.state_dir / "tasks").glob("*.json")):
                 time.sleep(0.1)
-            steer_file.write_text("改写为简短摘要", encoding="utf-8")
+            steer_file.write_text("rewrite as a short summary", encoding="utf-8")
             out, err = proc.communicate(timeout=15)
         finally:
             if proc.poll() is None:
@@ -2180,25 +2180,25 @@ function run(argv) {
         self.assertIn("stop-conv", cmds, logs)
         cont_calls = [r for r in logs if r["cmd"] == "continue-conv"]
         self.assertEqual(len(cont_calls), 1, logs)
-        self.assertIn("停下手上的,改做:", cont_calls[0]["prompt"])
-        self.assertIn("改写为简短摘要", cont_calls[0]["prompt"])
+        self.assertIn("Stop what you are doing and do this instead:", cont_calls[0]["prompt"])
+        self.assertIn("rewrite as a short summary", cont_calls[0]["prompt"])
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("steered"), 1, st)
 
     def test_timeout_extends_when_producing(self):
-        """时限到点时若仍在产出(result.md 变大)，自动延长时限并成功收结果，state 记 extended>=1。"""
+        """When the deadline arrives but it is still producing (result.md grows), extend the deadline automatically, collect the result, and record extended>=1 in state."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_ext001",
                 "FAKE_SKIP_INITIAL_RESULT": "1",
                 "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "60",
-                # 依据: 单元测试用 1.5s 活跃窗口与 2.0s 延时步长加速验证。
+                # Basis: the unit test uses a 1.5s activity window and 2.0s extension step to speed up verification.
                 "GEMINI_APP_ACTIVE_WINDOW_SECS": "1.5",
                 "GEMINI_APP_EXTEND_STEP_SECS": "2.0",
             },
         )
-        # 依据: 基础时限 0.025 分钟(1.5 秒)，在 0.8 秒写入增长内容触发延时，在 2.0 秒写 DONE 完成。
+        # Basis: base deadline 0.025 minutes (1.5s); write growth content at 0.8s to trigger an extension and DONE at 2.0s to finish.
         proc = subprocess.Popen(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--timeout", "0.025", "--poll", "0.2"],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -2215,9 +2215,9 @@ function run(argv) {
                 time.sleep(0.05)
             self.assertIsNotNone(td)
             time.sleep(0.8)
-            (td / "result.md").write_text("第一批进度\n", encoding="utf-8")
+            (td / "result.md").write_text("first batch progress\n", encoding="utf-8")
             time.sleep(1.2)
-            (td / "result.md").write_text("第一批进度\n全部完成\nDONE\n", encoding="utf-8")
+            (td / "result.md").write_text("first batch progress\nall done\nDONE\n", encoding="utf-8")
             out, err = proc.communicate(timeout=15)
         finally:
             if proc.poll() is None:
@@ -2227,14 +2227,14 @@ function run(argv) {
         self.assertGreaterEqual(int(st.get("extended") or 0), 1, st)
 
     def test_timeout_stops_when_idle(self):
-        """无心跳更新且无结果增长时，到点照旧退 124 且 extended=0。"""
+        """With no heartbeat update and no result growth, exit 124 at the deadline with extended=0 as before."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_idle001",
                 "FAKE_SKIP_INITIAL_RESULT": "1",
                 "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "60",
-                # 依据: 单元测试用 0.5s 活跃窗口与 2.0s 步长，基础时限 1.2s 无产出直接超时。
+                # Basis: the unit test uses a 0.5s activity window and 2.0s step; a base deadline of 1.2s times out with no output.
                 "GEMINI_APP_ACTIVE_WINDOW_SECS": "0.5",
                 "GEMINI_APP_EXTEND_STEP_SECS": "2.0",
             },
@@ -2248,14 +2248,14 @@ function run(argv) {
         self.assertEqual(int(st.get("extended") or 0), 0, st)
 
     def test_timeout_extension_respects_3x_cap(self):
-        """持续有产出但始终不写 DONE，最多延到原时限 3 倍后退 124。"""
+        """With continuous output but never DONE, extend at most to 3x the original deadline, then exit 124."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": "sidebar.conversation.c_cap001",
                 "FAKE_SKIP_INITIAL_RESULT": "1",
                 "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "60",
-                # 依据: 基础时限 0.02 分钟(1.2s)，3 倍上限为 3.6s，步长 1.2s 最多延 2 次。
+                # Basis: base deadline 0.02 minutes (1.2s), 3x cap 3.6s, step 1.2s allows at most 2 extensions.
                 "GEMINI_APP_ACTIVE_WINDOW_SECS": "1.5",
                 "GEMINI_APP_EXTEND_STEP_SECS": "1.2",
             },
@@ -2284,10 +2284,10 @@ function run(argv) {
         self.assertLessEqual(int(st.get("extended") or 0), 2, st)
 
     def test_pool_50_idle_convs_checks_conv_status_at_most_3_times(self):
-        """池里有 50 个空闲对话时，一次派发最多调 3 次 conv-status。"""
+        """With 50 idle conversations in the pool, one dispatch calls conv-status at most 3 times."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         mount = str(self.parent_a.resolve())
-        # 依据: 任务书要求构造 50 个空闲对话，验证单次派发 conv-status 最多 3 次。
+        # Basis: the task spec requires 50 idle conversations to verify one dispatch calls conv-status at most 3 times.
         convs = {}
         for i in range(50):
             convs[f"sidebar.conversation.c_many_{i:03d}"] = {
@@ -2317,16 +2317,16 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         status_calls = [r for r in self._read_logs() if r["cmd"] == "conv-status"]
-        self.assertEqual(len(status_calls), 3, f"50 个空闲对话单次派发最多查 3 次 conv-status，实际 {len(status_calls)}")
+        self.assertEqual(len(status_calls), 3, f"50 idle conversations should trigger at most 3 conv-status checks per dispatch; actual {len(status_calls)}")
 
     def test_dispatch_timeout_exits_13_and_releases_lock(self):
-        """派发阶段超时（helper 卡住或等锁超时）⇒ 退出 13 且释放 dispatch.lock。"""
-        # 1) helper 卡住超过派发整体时限 ⇒ 退出 13 并释放 dispatch.lock
+        """A dispatch-phase timeout (helper stuck or lock wait timed out) => exit 13 and release dispatch.lock."""
+        # 1) the helper is stuck past the overall dispatch limit => exit 13 and release dispatch.lock
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_DISPATCH_DELAY": "5.0",
-                # 依据: 单元测试用 0.8s 派发总时限替代生产 8 分钟，验证超时退 13 并放锁。
+                # Basis: the unit test uses a 0.8s overall dispatch limit instead of the production 8 minutes to verify timeout exit 13 and lock release.
                 "GEMINI_APP_RUN_DISPATCH_TIMEOUT_SEC": "0.8",
                 "GEMINI_APP_RUN_HELPER_TIMEOUT_SEC": "5.0",
             },
@@ -2338,15 +2338,15 @@ function run(argv) {
         )
         elapsed = time.time() - t0
         self.assertEqual(p.returncode, 13, (p.stdout, p.stderr))
-        self.assertLess(elapsed, 4.0, f"派发超时应尽快退 13，实际耗时 {elapsed:.2f}s")
+        self.assertLess(elapsed, 4.0, f"a dispatch timeout should exit 13 quickly; actual {elapsed:.2f}s")
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("status"), "failed")
         self.assertEqual(st.get("exit_code"), 13)
-        # 验证 dispatch.lock 已释放（非阻塞拿锁应立即成功）
+        # Verify dispatch.lock was released (a non-blocking acquisition should succeed at once)
         lock_file = self.state_dir / "dispatch.lock"
         with open(lock_file, "w") as lf:
             fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            # 2) 在本进程持锁期间另起派发，应在派发总时限内超时退 13
+            # 2) while this process holds the lock, start another dispatch; it should time out and exit 13 within the overall dispatch limit
             env2 = self._base_env(
                 connected=[self.parent_a],
                 extra={"GEMINI_APP_RUN_DISPATCH_TIMEOUT_SEC": "0.6"},
@@ -2359,10 +2359,10 @@ function run(argv) {
             elapsed2 = time.time() - t1
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
         self.assertEqual(p2.returncode, 13, (p2.stdout, p2.stderr))
-        self.assertLess(elapsed2, 4.0, f"等锁超时应尽快退 13，实际耗时 {elapsed2:.2f}s")
+        self.assertLess(elapsed2, 4.0, f"a lock-wait timeout should exit 13 quickly; actual {elapsed2:.2f}s")
 
     def test_sigterm_before_start_exits_13_and_releases_lock(self):
-        """未开工（无 conv_id）时收到 SIGTERM ⇒ 退出 13 而非 130，且释放 dispatch.lock。"""
+        """SIGTERM before starting (no conv_id) => exit 13 instead of 130 and release dispatch.lock."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_DISPATCH_DELAY": "5.0"},
@@ -2372,7 +2372,7 @@ function run(argv) {
             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         try:
-            # 依据: 最多等 5 秒待进程进入 dispatching 状态后发送 SIGTERM。
+            # Basis: wait up to 5 seconds for the process to enter dispatching, then send SIGTERM.
             deadline = time.time() + 5.0
             while time.time() < deadline and not list((self.state_dir / "tasks").glob("*.json")):
                 time.sleep(0.05)
@@ -2386,21 +2386,21 @@ function run(argv) {
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("exit_code"), 13, st)
         self.assertEqual(st.get("status"), "failed", st)
-        # 验证 dispatch.lock 已释放
+        # Verify dispatch.lock was released
         lock_file = self.state_dir / "dispatch.lock"
         with open(lock_file, "w") as lf:
             fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
 
     def test_pool_prunes_excess_idle_convs_per_mount(self):
-        """每个挂载目录空闲对话超过上限 K=3 时从 conv_pool.json 摘除多余条目，保留最近使用的 3 个空闲及全部活跃 busy 对话。"""
+        """When a mount directory exceeds the idle cap K=3, remove extras from conv_pool.json, keeping the 3 most recently used idle conversations and all active busy ones."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         other_root = self.root / "other_root"
         other_root.mkdir(parents=True, exist_ok=True)
         mount_a = str(self.parent_a.resolve())
         mount_b = str(other_root.resolve())
         convs = {}
-        # 依据: 构造 10 个 mount_a 空闲 + 2 个活跃 busy + 6 个 mount_b 空闲，验证修剪后每目录仅留 3 个空闲且不碰 busy。
+        # Basis: build 10 idle mount_a + 2 active busy + 6 idle mount_b to verify pruning leaves 3 idle per directory and does not touch busy ones.
         for i in range(10):
             convs[f"sidebar.conversation.c_a_idle_{i:02d}"] = {
                 "mount_dir": mount_a,
@@ -2456,9 +2456,9 @@ function run(argv) {
         self.assertEqual(sorted(b_idle), ["sidebar.conversation.c_b_idle_03", "sidebar.conversation.c_b_idle_04", "sidebar.conversation.c_b_idle_05"])
 
     def test_dispatch_calls_rename_conv_and_reuse_renames_again(self):
-        """派发拿到 conv_id 后调 rename-conv 改名，复用对话时同样改成新名字，且标题不超过 28 字。"""
+        """After dispatch gets a conv_id, call rename-conv to rename it; a reused conversation is also renamed, and the title stays within 28 chars."""
         cid = "sidebar.conversation.c_ren001"
-        title1 = "AI-Harness·改名测试·#a1b2"
+        title1 = "AI-Harness·rename-test·#a1b2"
         env1 = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_CONV_ID": cid, "GEMINI_APP_RUN_RESERVE_SEC": "0"},
@@ -2482,8 +2482,8 @@ function run(argv) {
         self.assertEqual(st.get("conv_title"), title1)
         self.assertEqual(st.get("app_tag"), "a1b2")
 
-        # 复用同一对话派第二件时同样改成新名字
-        title2 = "AI-Harness·第二件复用·#c3d4"
+        # Reusing the same conversation for a second item also renames it
+        title2 = "AI-Harness·second-use·#c3d4"
         p2 = subprocess.run(
             [
                 str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief),
@@ -2502,9 +2502,9 @@ function run(argv) {
         self.assertEqual(pool["conversations"][cid]["app_tag"], "c3d4")
 
     def test_rename_conv_failure_warns_without_failing_task(self):
-        """rename-conv 失败时只记警告与 rename_error，不影响派活与结果产出。"""
+        """When rename-conv fails, only a warning and rename_error are recorded, without affecting dispatch or result production."""
         cid = "sidebar.conversation.c_ren_fail"
-        title = "AI-Harness·改名失败·#e5f6"
+        title = "AI-Harness·rename-fail·#e5f6"
         env = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_CONV_ID": cid, "FAKE_RENAME_FAIL": "1"},
@@ -2518,18 +2518,18 @@ function run(argv) {
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("重命名会话", p.stderr)
-        self.assertIn("不影响任务继续", p.stderr)
+        self.assertIn("renaming conversation", p.stderr)
+        self.assertIn("the task continues", p.stderr)
         result_path = Path(p.stdout.strip())
         self.assertTrue(result_path.is_file())
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertFalse(st.get("rename_ok"), st)
-        self.assertIn("重命名", st.get("rename_error", ""))
+        self.assertIn("Rename", st.get("rename_error", ""))
 
     def test_reserved_conv_excluded_for_new_dispatch_after_done(self):
-        """件结束后对话进入 reserved_until 保留期，期间 pool-free 不可用、新件不复用它而改开新对话。"""
+        """After an item finishes, the conversation enters a reserved_until reservation window; during it pool-free reports unavailable and a new item opens a new chat instead of reusing it."""
         cid = "sidebar.conversation.c_res001"
-        # 依据: 单元测试用 60 秒保留期替代生产 2 小时，足以覆盖相邻两次派发
+        # Basis: the unit test uses a 60s reservation instead of the production 2 hours, enough to cover two adjacent dispatches
         env1 = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_CONV_ID": cid, "GEMINI_APP_RUN_RESERVE_SEC": "60"},
@@ -2543,12 +2543,12 @@ function run(argv) {
         pool = json.loads((self.state_dir / "conv_pool.json").read_text(encoding="utf-8"))
         self.assertGreater(pool["conversations"][cid].get("reserved_until", 0), t_before + 30.0)
 
-        # 保留期内 pool-free 不应计为空闲可复用
+        # During the reservation window pool-free should not count it as idle reusable
         pf = subprocess.run([str(CLI_BIN), "pool-free", "--dir", str(self.child_a), "--json"], env=env1, capture_output=True, text=True)
         self.assertEqual(pf.returncode, 1, (pf.stdout, pf.stderr))
         self.assertEqual(json.loads(pf.stdout)["free_count"], 0)
 
-        # 新件派发应把 c_res001 放进 excluded_convs，改开新对话
+        # A new dispatch should put c_res001 in excluded_convs and open a new chat
         env2 = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_SIMULATE_NEW_MENU": "1", "GEMINI_APP_RUN_RESERVE_SEC": "60"},
@@ -2565,10 +2565,10 @@ function run(argv) {
         self.assertEqual(len(dispatches), 2, dispatches)
         self.assertNotIn(cid, dispatches[1]["preferred_convs"])
         self.assertIn(cid, dispatches[1]["excluded_convs"])
-        self.assertIn("模式=new_menu", p2.stderr)
+        self.assertIn("mode=new_menu", p2.stderr)
 
     def test_followup_allowed_during_reserve_and_extends_reserved_until(self):
-        """reserved 期内原主人 followup(--conv-id) 可正常使用，完成后顺延 reserved_until。"""
+        """During the reservation, the original owner can still use followup (--conv-id), and reserved_until is extended on completion."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         cid = "sidebar.conversation.c_res_fu"
         old_reserved = time.time() + 5.0
@@ -2587,7 +2587,7 @@ function run(argv) {
                 }
             }
         }, ensure_ascii=False), encoding="utf-8")
-        # 依据: 追问完成后按 120 秒新保留期顺延，显著大于原 5 秒剩余
+        # Basis: after the follow-up, extend by a new 120s reservation, much larger than the original 5s remaining
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -2607,10 +2607,10 @@ function run(argv) {
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         pool_after = json.loads((self.state_dir / "conv_pool.json").read_text(encoding="utf-8"))
         new_reserved = pool_after["conversations"][cid].get("reserved_until", 0.0)
-        self.assertGreater(new_reserved, old_reserved + 60.0, f"followup 后应顺延 reserved_until: old={old_reserved}, new={new_reserved}")
+        self.assertGreater(new_reserved, old_reserved + 60.0, f"reserved_until should extend after followup: old={old_reserved}, new={new_reserved}")
 
     def test_expired_reserve_returns_to_reusable_pool(self):
-        """reserved_until 过期后，对话回到可复用池，pool-free 与新件派发均可选中它。"""
+        """After reserved_until expires, the conversation returns to the reuse pool and can be selected by pool-free and a new dispatch."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         cid = "sidebar.conversation.c_res_exp"
         (self.state_dir / "conv_pool.json").write_text(json.dumps({
@@ -2644,13 +2644,13 @@ function run(argv) {
         dispatches = [r for r in self._read_logs() if r["cmd"] == "dispatch"]
         self.assertEqual(len(dispatches), 1, dispatches)
         self.assertEqual(dispatches[0]["preferred_convs"], [cid])
-        self.assertIn("模式=reuse", p.stderr)
+        self.assertIn("mode=reuse", p.stderr)
 
     def test_rename_conv_subcommand_cli_and_native_arg_validation(self):
-        """gemini-app-run rename-conv 子命令透传 helper（含失败透传），且原生 gemini-ax-helper 缺参安全拒绝。"""
+        """The gemini-app-run rename-conv subcommand passes through to the helper (including failure pass-through), and the native gemini-ax-helper safely rejects missing arguments."""
         env = self._base_env(connected=[self.parent_a])
         p_ok = subprocess.run(
-            [str(CLI_BIN), "rename-conv", "--conv-id", "sidebar.conversation.c_cli01", "--title", "FDE·核查·#1a2b"],
+            [str(CLI_BIN), "rename-conv", "--conv-id", "sidebar.conversation.c_cli01", "--title", "FDE·check·#1a2b"],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(p_ok.returncode, 0, (p_ok.stdout, p_ok.stderr))
@@ -2658,7 +2658,7 @@ function run(argv) {
 
         env_fail = self._base_env(connected=[self.parent_a], extra={"FAKE_RENAME_FAIL": "1"})
         p_fail = subprocess.run(
-            [str(CLI_BIN), "rename-conv", "--conv-id", "sidebar.conversation.c_cli01", "--title", "FDE·核查·#1a2b"],
+            [str(CLI_BIN), "rename-conv", "--conv-id", "sidebar.conversation.c_cli01", "--title", "FDE·check·#1a2b"],
             env=env_fail, capture_output=True, text=True,
         )
         self.assertEqual(p_fail.returncode, 14, (p_fail.stdout, p_fail.stderr))
@@ -2669,7 +2669,7 @@ function run(argv) {
         self.assertFalse(json.loads(p_bad.stdout.strip())["ok"])
 
     def test_fair_lock_priority_and_fcfs_order(self):
-        """两级优先级 + FCFS 排队锁：高优(0级 conv-status/stop-conv) 优先于低优(1级 dispatch)，同级先来先服务，且记录 lock_hold.jsonl。"""
+        """Two-level priority + FCFS queue lock: high priority (level 0 conv-status/stop-conv) precedes low priority (level 1 dispatch), same level is FCFS, and lock_hold.jsonl is recorded."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         worker_code = (
             "import importlib.util, sys, time; "
@@ -2710,7 +2710,7 @@ function run(argv) {
             self.assertIn("hold_sec", r)
 
     def test_fair_lock_cleans_dead_ticket(self):
-        """队列前端存在已死进程的残留票据时，后续进程应自动清理死票并成功拿到锁。"""
+        """When the queue front has a leftover ticket from a dead process, later processes should clean up the dead ticket and acquire the lock successfully."""
         qdir = self.state_dir / "lock_queue"
         qdir.mkdir(parents=True, exist_ok=True)
         dead_p = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -2733,7 +2733,7 @@ function run(argv) {
         self.assertFalse(dead_ticket.exists())
 
     def test_lock_busy_writes_alive_and_alerts_local(self):
-        """锁忙时只要进程活着且结果文件/任务目录在变就照样写 .alive；连续超时抢不到锁记录一次本地告警。"""
+        """While the lock is busy, keep writing .alive as long as the process is alive and the result file/task directory keeps changing; record one local alert after repeated lock-wait timeouts."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         alerts_log = self.state_dir / "alerts.jsonl"
         env = self._base_env(
@@ -2752,7 +2752,7 @@ function run(argv) {
         )
         blocker = None
         try:
-            # 等派发完成进入 running 状态
+            # Wait for dispatch to finish and enter running state
             deadline = time.time() + 8.0
             state_file = None
             task_dir = None
@@ -2765,9 +2765,9 @@ function run(argv) {
                         task_dir = Path(st["result_path"]).parent
                         break
                 time.sleep(0.05)
-            self.assertIsNotNone(state_file, "未进入 running 状态")
+            self.assertIsNotNone(state_file, "did not enter running state")
 
-            # 占住 dispatch.lock 约 3.5 秒，期间持续向 result.md 追加内容
+            # Hold dispatch.lock for about 3.5s while continuously appending to result.md
             lock_ready = self.root / "blocker.ready"
             lock_code = (
                 "import fcntl, pathlib, sys, time; "
@@ -2790,7 +2790,7 @@ function run(argv) {
             time.sleep(1.0)
             result_file.write_text("step1\nstep2\n", encoding="utf-8")
             time.sleep(1.4)
-            # 锁忙期间应刷新 .alive，且记录 lock_busy=True 并触发一次信箱告警
+            # While the lock is busy, .alive should refresh, lock_busy=True should be recorded, and one mailbox alert should fire
             self.assertTrue(alive_file.exists())
             self.assertNotEqual(alive_file.read_text(encoding="utf-8"), initial_alive)
             st_mid = json.loads(state_file.read_text(encoding="utf-8"))
@@ -2799,7 +2799,7 @@ function run(argv) {
             blocker.wait(timeout=5)
             blocker = None
 
-            # 写 DONE 正常收尾
+            # Write DONE to finish normally
             result_file.write_text("step1\nstep2\nDONE\n", encoding="utf-8")
             out, err = proc.communicate(timeout=15)
             self.assertEqual(proc.returncode, 0, (proc.returncode, out, err))
@@ -2809,22 +2809,22 @@ function run(argv) {
             if proc.poll() is None:
                 proc.kill()
 
-        self.assertTrue(alerts_log.exists(), "连续锁忙超时未记录本地告警")
+        self.assertTrue(alerts_log.exists(), "repeated lock-busy timeouts did not record a local alert")
         alert_calls = [json.loads(line) for line in alerts_log.read_text(encoding="utf-8").splitlines() if line.strip()]
         self.assertEqual(len(alert_calls), 1, alert_calls)
         self.assertEqual(alert_calls[0].get("kind"), "lock_busy", alert_calls)
         self.assertIn("dispatch.lock", alert_calls[0].get("text", ""))
 
     def test_stress_40_concurrent_dispatch_and_polling_with_30s_hold(self):
-        """压测：40 个件同时派发+轮询（每次慢派发持锁 30 秒），断言每个轮询件两次状态查询间隔<=3分钟、停对话2分钟内拿到锁。"""
+        """Stress: 40 items dispatch + poll at once (each slow dispatch holds the lock 30s); assert each poller's two status queries are <=3 minutes apart and a stop conversation acquires the lock within 2 minutes."""
         self.state_dir.mkdir(parents=True, exist_ok=True)
         slow_brief = self.root / "slow_brief.md"
-        slow_brief.write_text("SLOW_DISPATCH\n请完成任务并写入 result.md。\n", encoding="utf-8")
+        slow_brief.write_text("SLOW_DISPATCH\ncomplete the task and write result.md.\n", encoding="utf-8")
 
         n_pollers = 30
         n_slow_dispatchers = 10
         poller_procs = []
-        # 1) 先启动 30 个轮询件（瞬间完成派发，进入 conv-status 轮询阶段）
+        # 1) start 30 pollers first (dispatch finishes instantly, entering the conv-status polling phase)
         for i in range(n_pollers):
             env = self._base_env(
                 connected=[self.parent_a],
@@ -2842,7 +2842,7 @@ function run(argv) {
             )
             poller_procs.append(p)
 
-        # 等待 30 个轮询件都进入 running 状态
+        # Wait for all 30 pollers to enter running state
         poller_states = {}
         deadline_ready = time.time() + 25.0
         while time.time() < deadline_ready:
@@ -2860,9 +2860,9 @@ function run(argv) {
             if len(poller_states) == n_pollers:
                 break
             time.sleep(0.2)
-        self.assertEqual(len(poller_states), n_pollers, f"仅 {len(poller_states)}/{n_pollers} 轮询件进入 running")
+        self.assertEqual(len(poller_states), n_pollers, f"only {len(poller_states)}/{n_pollers} pollers entered running")
 
-        # 2) 同时启动 10 个慢派发件（每次派发持锁 30 秒，共 40 个件同时运行）
+        # 2) start 10 slow dispatchers at once (each holds the lock 30s; 40 items run together)
         slow_procs = []
         for i in range(n_slow_dispatchers):
             env = self._base_env(
@@ -2887,7 +2887,7 @@ function run(argv) {
         stop_target_conv = ""
         stop_sent_ts = 0.0
         try:
-            # 等待跨越两轮 30 秒派发持锁（至少 75 秒），在第 15 秒时向第 0 个轮询件发 SIGTERM 测停对话延迟
+            # Wait to cross two 30s dispatch lock holds (at least 75s), and at second 15 send SIGTERM to poller 0 to measure stop-conversation latency
             t_slow_start = time.time()
             time.sleep(15.0)
             stop_target_conv = poller_states[poller_procs[0].pid][1].get("conv_id", "")
@@ -2898,7 +2898,7 @@ function run(argv) {
             rem_sleep = (t_slow_start + 75.0) - time.time()
             if rem_sleep > 0:
                 time.sleep(rem_sleep)
-            # 结束所有剩余件
+            # Finish all remaining items
             for p in poller_procs[1:]:
                 rpath = Path(poller_states[p.pid][1]["result_path"])
                 rpath.parent.mkdir(parents=True, exist_ok=True)
@@ -2919,13 +2919,13 @@ function run(argv) {
                     p.kill()
 
         logs = self._read_logs()
-        # 3) 断言 click-stop / stop-conv 在 2 分钟(120秒)内拿到锁
+        # 3) assert click-stop / stop-conv acquires the lock within 2 minutes (120s)
         stop_logs = [e for e in logs if e.get("cmd") in ("click-stop", "stop-conv") and e.get("conv_id") == stop_target_conv]
-        self.assertTrue(stop_logs, "未记录到 click-stop / stop-conv 调用")
+        self.assertTrue(stop_logs, "no click-stop / stop-conv calls recorded")
         stop_latency = stop_logs[0]["t"] - stop_sent_ts
-        self.assertLessEqual(stop_latency, 120.0, f"stop-conv 拿锁超时: {stop_latency:.2f}s")
+        self.assertLessEqual(stop_latency, 120.0, f"stop-conv lock acquisition timed out: {stop_latency:.2f}s")
 
-        # 4) 断言每个活着的轮询件两次状态查询间隔不超过 3 分钟(180秒)
+        # 4) assert each live poller's two status queries are at most 3 minutes (180s) apart
         by_conv = {}
         for e in logs:
             if e.get("cmd") == "conv-status" and e.get("conv_id"):
@@ -2935,10 +2935,10 @@ function run(argv) {
             st = poller_states[p.pid][1]
             cid = st.get("conv_id", "")
             ts_list = sorted(by_conv.get(cid, []))
-            self.assertGreaterEqual(len(ts_list), 2, f"{cid} 轮询次数不足 2 次: {len(ts_list)}")
+            self.assertGreaterEqual(len(ts_list), 2, f"{cid} polled fewer than twice: {len(ts_list)}")
             checked_convs += 1
             for a, b in zip(ts_list, ts_list[1:]):
-                self.assertLessEqual(b - a, 180.0, f"{cid} 两次状态查询间隔超过 3 分钟: {b - a:.2f}s")
+                self.assertLessEqual(b - a, 180.0, f"{cid} two status queries are more than 3 minutes apart: {b - a:.2f}s")
         self.assertEqual(checked_convs, n_pollers - 1)
 
     def _load_cli_module(self, state_dir: Path):
@@ -2958,15 +2958,15 @@ function run(argv) {
         return mod
 
     def test_app_slow_criteria_hit_and_miss(self):
-        """判据命中/不命中：conv-status 中位数超阈值、连续 dispatch 超时及滚动截断。"""
+        """Criteria hit/miss: conv-status median over threshold, consecutive dispatch timeouts, and rolling truncation."""
         mod = self._load_cli_module(self.state_dir)
-        # 1) 样本不足 5 条不命中
+        # 1) fewer than 5 samples is a miss
         for dur in (25.0, 25.0, 25.0, 25.0):
             mod.record_helper_metric("conv-status", dur, ok=True, timeout=False, code=0)
         slow, _reason, _details = mod.evaluate_app_slow()
         self.assertFalse(slow)
 
-        # 2) 再补 1 条正常值不够拉低，但先测中位数<=15.0s 不命中
+        # 2) adding one normal value does not pull it down enough; first check a median <=15.0s is a miss
         mod.save_app_health_state({"last_restart_ts": time.time()})
         time.sleep(0.01)
         for dur in (3.1, 3.0, 25.0, 3.2, 2.9):
@@ -2975,15 +2975,15 @@ function run(argv) {
         self.assertFalse(slow)
         self.assertAlmostEqual(details["conv_status_median_sec"], 3.1, places=1)
 
-        # 3) 最近 5 条 conv-status 中位数 > 15.0s -> 命中
+        # 3) the last 5 conv-status times have a median > 15.0s -> hit
         for dur in (22.0, 25.0, 18.0, 20.0, 26.0):
             mod.record_helper_metric("conv-status", dur, ok=True, timeout=False, code=0)
         slow, reason, details = mod.evaluate_app_slow()
         self.assertTrue(slow)
-        self.assertIn("conv-status 中位数", reason)
+        self.assertIn("median of the last", reason)
         self.assertEqual(details["reason_type"], "conv_status_slow")
 
-        # 4) 连续 2 次 dispatch 超时 -> 命中（1 次不命中）
+        # 4) 2 consecutive dispatch timeouts -> hit (1 is a miss)
         mod.save_app_health_state({"last_restart_ts": time.time()})
         time.sleep(0.01)
         mod.record_helper_metric("dispatch", 150.0, ok=False, timeout=True, code=13)
@@ -2991,17 +2991,17 @@ function run(argv) {
         mod.record_helper_metric("dispatch", 150.0, ok=False, timeout=True, code=13)
         slow_dp, reason_dp, details_dp = mod.evaluate_app_slow()
         self.assertTrue(slow_dp)
-        self.assertIn("dispatch 超时", reason_dp)
+        self.assertIn("consecutive dispatch timeouts", reason_dp)
         self.assertEqual(details_dp["reason_type"], "dispatch_timeout_streak")
 
-        # 5) 滚动文件超过上限后自动截断
+        # 5) the rolling file auto-truncates past the cap
         for _ in range(mod.HELPER_METRICS_MAX_LINES + 10):
             mod.record_helper_metric("conv-status", 3.0, ok=True, timeout=False, code=0)
         line_count = len(mod.HELPER_METRICS_FILE.read_text(encoding="utf-8").splitlines())
         self.assertLessEqual(line_count, mod.HELPER_METRICS_MAX_LINES)
 
     def test_app_restart_cooldown_blocks_repeat_restart(self):
-        """冷却生效：冷却期内不重复重启，过冷却期后允许重启。"""
+        """Cooldown works: no repeated restart during the cooldown; restart allowed after it."""
         mod = self._load_cli_module(self.state_dir)
         old_env = os.environ.get("GEMINI_APP_RUN_ENABLE_AUTO_RESTART")
         os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = "1"
@@ -3013,7 +3013,7 @@ function run(argv) {
 
             restart_calls = []
             mod.restart_gemini_app_process = lambda probe_conv_id="": (
-                restart_calls.append(probe_conv_id) or (True, "重启后 conv-status 3.1s", 3.5)
+                restart_calls.append(probe_conv_id) or (True, "after restart conv-status 3.1s", 3.5)
             )
             mod.record_app_restart_event = lambda *a, **kw: True
 
@@ -3022,7 +3022,7 @@ function run(argv) {
             self.assertEqual(info.get("skipped"), "cooldown")
             self.assertEqual(len(restart_calls), 0)
 
-            # 过冷却期（>1800s）后允许再次重启
+            # restart allowed again after the cooldown (>1800s)
             mod.save_app_health_state({"last_restart_ts": now - 2000.0})
             restarted2, info2 = mod.maybe_auto_restart_gemini_app_locked({"conversations": {}}, now_ts=now)
             self.assertTrue(restarted2)
@@ -3035,7 +3035,7 @@ function run(argv) {
                 os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = old_env
 
     def test_preventive_restart_skipped_when_busy_and_runs_when_idle(self):
-        """有 busy 会话时不做预防性重启，无 busy 会话且超过运行时长阈值时触发预防性重启。"""
+        """No preventive restart when a conversation is busy; a preventive restart fires when none is busy and the uptime threshold is exceeded."""
         mod = self._load_cli_module(self.state_dir)
         old_env = os.environ.get("GEMINI_APP_RUN_ENABLE_AUTO_RESTART")
         os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = "1"
@@ -3044,7 +3044,7 @@ function run(argv) {
             mod.inspect_composer_draft = lambda include_text=False: (False, 0, "")
             restart_calls = []
             mod.restart_gemini_app_process = lambda probe_conv_id="": (
-                restart_calls.append(probe_conv_id) or (True, "重启后 dump 1.2s", 2.8)
+                restart_calls.append(probe_conv_id) or (True, "after restart dump 1.2s", 2.8)
             )
             mod.record_app_restart_event = lambda *a, **kw: True
 
@@ -3075,7 +3075,7 @@ function run(argv) {
             }
             restarted_idle, info_idle = mod.maybe_auto_restart_gemini_app_locked(idle_pool)
             self.assertTrue(restarted_idle)
-            self.assertIn("主动预防", info_idle.get("reason", ""))
+            self.assertIn("proactive", info_idle.get("reason", ""))
             self.assertEqual(len(restart_calls), 1)
         finally:
             if old_env is None:
@@ -3084,19 +3084,19 @@ function run(argv) {
                 os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = old_env
 
     def test_preventive_restart_skips_with_composer_draft_and_slow_restart_backs_up_draft(self):
-        """主动预防重启检测到输入框草稿时跳过；故障慢速重启前将草稿安全落盘备份（0600）。"""
+        """A proactive preventive restart is skipped when an input-box draft is detected; before a slow failure restart the draft is safely backed up to disk (0600)."""
         mod = self._load_cli_module(self.state_dir)
         old_env = os.environ.get("GEMINI_APP_RUN_ENABLE_AUTO_RESTART")
         os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = "1"
         try:
             mod.get_gemini_app_uptime_sec = lambda: 80000.0
-            draft_text = "还没发出去的重要提示词草稿"
+            draft_text = "an important unsent prompt draft"
             mod.inspect_composer_draft = lambda include_text=False: (
                 True, len(draft_text), draft_text if include_text else ""
             )
             restart_calls = []
             mod.restart_gemini_app_process = lambda probe_conv_id="": (
-                restart_calls.append(probe_conv_id) or (True, "重启后 dump 1.0s", 2.0)
+                restart_calls.append(probe_conv_id) or (True, "after restart dump 1.0s", 2.0)
             )
             mod.record_app_restart_event = lambda *a, **kw: True
 
@@ -3107,14 +3107,14 @@ function run(argv) {
             self.assertEqual(info.get("draft_len"), len(draft_text))
             self.assertEqual(len(restart_calls), 0)
 
-            # 注入慢速样本触发故障重启：允许重启但必须先把草稿落盘备份
+            # Inject slow samples to trigger a failure restart: restart is allowed but the draft must be backed up first
             for dur in (25.0, 26.0, 24.0, 28.0, 25.0):
                 mod.record_helper_metric("conv-status", dur, ok=True, timeout=False, code=0)
             restarted_slow, info_slow = mod.maybe_auto_restart_gemini_app_locked(idle_pool)
             self.assertTrue(restarted_slow)
             self.assertEqual(len(restart_calls), 1)
             backup_path = Path(info_slow.get("draft_backup_path") or "")
-            self.assertTrue(backup_path.is_file(), f"缺少草稿备份文件: {info_slow}")
+            self.assertTrue(backup_path.is_file(), f"missing draft backup file: {info_slow}")
             self.assertEqual(backup_path.read_text(encoding="utf-8"), draft_text)
             self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
         finally:
@@ -3124,7 +3124,7 @@ function run(argv) {
                 os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = old_env
 
     def test_prepare_pool_waits_for_slot_idle_when_helper_reports_not_idle(self):
-        """prepare-pool-slot 返回 slot_idle_ready=false 时，cmd_prepare_pool 补轮询直至槽位空闲再返回。"""
+        """When prepare-pool-slot returns slot_idle_ready=false, cmd_prepare_pool polls until the slot is idle before returning."""
         mod = self._load_cli_module(self.state_dir)
         calls = []
         status_seq = iter([
@@ -3154,15 +3154,15 @@ function run(argv) {
             rc = mod.cmd_prepare_pool(ns)
             self.assertEqual(rc, 0)
             conv_status_calls = [c for c in calls if c[0] == "conv-status"]
-            self.assertEqual(len(conv_status_calls), 2, f"应轮询到空闲为止: {calls}")
+            self.assertEqual(len(conv_status_calls), 2, f"should poll until idle: {calls}")
             pool = mod.load_pool()
             self.assertIn("sidebar.conversation.c_waitidle01", pool["conversations"])
         finally:
             mod.time.sleep = orig_sleep
 
     def test_native_helper_folder_menu_error_distinguishes_menu_empty_from_unconnected(self):
-        """原生 helper 明确区分「已授权但菜单为空(未就绪)」「已授权但菜单不匹配」与「目录未授权」。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """The native helper distinguishes "authorized but the menu is empty (not ready)", "authorized but the menu does not match", and "directory not authorized"."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
         r_empty = subprocess.run(
             [str(HELPER_BIN), "self-test-folder-menu-error", "--dir", str(self.child_a), "--authorized", str(self.parent_a), "--menu", ""],
             capture_output=True, text=True,
@@ -3170,8 +3170,8 @@ function run(argv) {
         d_empty = json.loads(r_empty.stdout.strip())
         self.assertEqual(r_empty.returncode, 13)
         self.assertEqual(d_empty["folder_mode"], "menu_empty")
-        self.assertIn("菜单为空", d_empty["error"])
-        self.assertIn("唤醒", d_empty["error"])
+        self.assertIn("folder menu is empty", d_empty["error"])
+        self.assertIn("wake", d_empty["error"])
 
         r_mis = subprocess.run(
             [str(HELPER_BIN), "self-test-folder-menu-error", "--dir", str(self.child_a), "--authorized", str(self.parent_a), "--menu", str(self.unconnected)],
@@ -3179,7 +3179,7 @@ function run(argv) {
         )
         d_mis = json.loads(r_mis.stdout.strip())
         self.assertEqual(d_mis["folder_mode"], "menu_mismatch")
-        self.assertIn("未出现匹配项", d_mis["error"])
+        self.assertIn("no matching item appeared", d_mis["error"])
 
         r_unconn = subprocess.run(
             [str(HELPER_BIN), "self-test-folder-menu-error", "--dir", str(self.unconnected), "--authorized", str(self.parent_a), "--menu", str(self.parent_a)],
@@ -3187,10 +3187,10 @@ function run(argv) {
         )
         d_unconn = json.loads(r_unconn.stdout.strip())
         self.assertEqual(d_unconn["folder_mode"], "unconnected")
-        self.assertIn("不在任何已连接父目录内", d_unconn["error"])
+        self.assertIn("not inside any linked parent directory", d_unconn["error"])
 
     def test_restart_resumes_busy_conversations(self):
-        """重启后对池里状态为 busy 的会话逐个触发已有的续跑逻辑。"""
+        """After a restart, trigger the existing continue logic for each busy conversation in the pool."""
         mod = self._load_cli_module(self.state_dir)
         old_env = os.environ.get("GEMINI_APP_RUN_ENABLE_AUTO_RESTART")
         os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = "1"
@@ -3210,7 +3210,7 @@ function run(argv) {
                     "conv-idle": {"mount_dir": str(self.parent_a), "status": "idle", "busy_pid": 0, "task_id": ""},
                 }
             }
-            mod.restart_gemini_app_process = lambda probe_conv_id="": (True, "重启后 conv-status 3.1s", 4.0)
+            mod.restart_gemini_app_process = lambda probe_conv_id="": (True, "after restart conv-status 3.1s", 4.0)
             resumed_calls = []
             mod.continue_conv_locked = lambda cid, mdir, prompt: (
                 resumed_calls.append((cid, mdir, prompt)) or (0, {"ok": True, "continued": True})
@@ -3229,7 +3229,7 @@ function run(argv) {
                 os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = old_env
 
     def test_restart_records_local_event_with_reason_and_timings(self):
-        """每次重启记录本地恢复事件，包含原因与前后耗时。"""
+        """Each restart records a local recovery event with the reason and before/after timing."""
         mod = self._load_cli_module(self.state_dir)
         alerts_log = self.state_dir / "alerts.jsonl"
         old_restart_env = os.environ.get("GEMINI_APP_RUN_ENABLE_AUTO_RESTART")
@@ -3238,16 +3238,16 @@ function run(argv) {
             for dur in (25.0, 25.0, 25.0, 25.0, 25.0):
                 mod.record_helper_metric("conv-status", dur, ok=True, timeout=False, code=0)
             mod.restart_gemini_app_process = lambda probe_conv_id="": (
-                True, "重启后 conv-status 3.1s（总重启耗时 4.5s）", 4.5
+                True, "after restart conv-status 3.1s (total restart 4.5s)", 4.5
             )
             restarted, _info = mod.maybe_auto_restart_gemini_app_locked({"conversations": {}})
             self.assertTrue(restarted)
-            self.assertTrue(alerts_log.exists(), "未记录本地重启事件")
+            self.assertTrue(alerts_log.exists(), "no local restart event recorded")
             events = [json.loads(line) for line in alerts_log.read_text(encoding="utf-8").splitlines() if line.strip()]
             restart_events = [e for e in events if e.get("kind") == "app_restart"]
             self.assertTrue(restart_events, events)
             text = restart_events[-1].get("text", "")
-            self.assertIn("conv-status 中位数 25.0s", text)
+            self.assertIn("conv-status median 25.0s", text)
             self.assertIn("3.1s", text)
         finally:
             if old_restart_env is None:
@@ -3256,7 +3256,7 @@ function run(argv) {
                 os.environ["GEMINI_APP_RUN_ENABLE_AUTO_RESTART"] = old_restart_env
 
     def test_numeric_constants_have_basis_comments(self):
-        """所有新增数字常量均带「依据:」注释，满足 Numeric limits gate。"""
+        """All new numeric constants carry a Basis: comment, satisfying the Numeric limits gate."""
         src_lines = CLI_BIN.read_text(encoding="utf-8").splitlines()
         new_consts = (
             "HELPER_METRICS_MAX_LINES",
@@ -3278,18 +3278,18 @@ function run(argv) {
         )
         for name in new_consts:
             idx = next((i for i, ln in enumerate(src_lines) if ln.startswith(f"{name} =")), None)
-            self.assertIsNotNone(idx, f"未找到常量 {name}")
+            self.assertIsNotNone(idx, f"constant {name} not found")
             prev_line = src_lines[idx - 1] if idx > 0 else ""
             cur_line = src_lines[idx]
             self.assertTrue(
-                ("依据:" in cur_line) or ("依据:" in prev_line),
-                f"常量 {name} 缺少「依据:」注释",
+                ("Basis:" in cur_line) or ("Basis:" in prev_line),
+                f"constant {name} is missing a Basis: comment",
             )
 
     def test_ax_helper_allow_button_shortcut_suffix(self):
-        """ax_helper 允许按钮支持「允许/Allow」带快捷键后缀，且拒绝无关后缀。"""
+        """The ax_helper allow button supports an Allow label with a shortcut suffix and rejects unrelated suffixes."""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
-        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+        self.assertTrue(helper_bin.is_file(), f"compiled {helper_bin} is missing")
         for desc in ("允许，键盘快捷键为 Command Return", "Allow, keyboard shortcut Command Return"):
             p = subprocess.run([str(helper_bin), "self-test-allow-button", "--desc", desc],
                                capture_output=True, text=True, timeout=5)
@@ -3302,9 +3302,9 @@ function run(argv) {
             self.assertIsNone(json.loads(p.stdout).get("tool_allowed"), bad)
 
     def test_ax_helper_allow_button_tab_stop_id(self):
-        """ax_helper 允许按钮支持 id 为 tab_stop_允许 / tab_stop_Allow。"""
+        """The ax_helper allow button supports id tab_stop_允许 / tab_stop_Allow."""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
-        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+        self.assertTrue(helper_bin.is_file(), f"compiled {helper_bin} is missing")
         for btn_id in ("tab_stop_允许", "tab_stop_Allow"):
             p = subprocess.run([str(helper_bin), "self-test-allow-button", "--id", btn_id],
                                capture_output=True, text=True, timeout=5)
@@ -3312,9 +3312,9 @@ function run(argv) {
             self.assertEqual(json.loads(p.stdout).get("tool_allowed"), "matched", btn_id)
 
     def test_ax_helper_dismiss_button_predicate(self):
-        """弹窗关闭按钮仅认 id=action-button-2 或描述 取消/Cancel；无标签或无关按钮不得视为可关闭。"""
+        """The popup close button is recognized only by id=action-button-2 or the description 取消/Cancel; unlabeled or unrelated buttons must not count as closable."""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
-        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+        self.assertTrue(helper_bin.is_file(), f"compiled {helper_bin} is missing")
 
         def matched(*extra_args):
             p = subprocess.run([str(helper_bin), "self-test-dismiss-button", *extra_args],
@@ -3327,16 +3327,16 @@ function run(argv) {
         self.assertTrue(matched("--desc", "Cancel"))
         self.assertFalse(matched("--desc", "删除"))
         self.assertFalse(matched("--desc", "Delete"))
-        # 旧行为会把 AXSheet 里第一个 AXButton 当作关闭按钮：无标签按钮不得再被视为可关闭。
+        # The old behavior treated the first AXButton in the AXSheet as the close button; an unlabeled button must no longer count as closable.
         self.assertFalse(matched())
         self.assertFalse(matched("--id", "action-button-1"))
 
     def test_ax_helper_rename_context_menu_real_fixture(self):
-        """基于真机 AXCell/AXMenu 夹具：同格内同 conv_id 菜单（即使 frame=0）可命中，且拒绝误命中其他会话的隐藏菜单。"""
+        """Based on real-device AXCell/AXMenu fixtures: a same-cell menu with the same conv_id (even frame=0) matches, and a hidden menu from another conversation is rejected."""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
-        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+        self.assertTrue(helper_bin.is_file(), f"compiled {helper_bin} is missing")
         target_cid = "sidebar.conversation.c_54c384f52324b79c"
-        # 真机实测结构：AXCell 内与按钮同级的 AXMenu（id=conv_id，关闭态 frame_w=0，含「重命名」项）
+        # Real-device structure: an AXMenu at the same level as the button inside the AXCell (id=conv_id, closed frame_w=0, with a Rename item)
         p_match = subprocess.run(
             [
                 str(helper_bin), "self-test-rename-fixture",
@@ -3350,9 +3350,9 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_match.returncode, 0, p_match.stderr)
-        self.assertTrue(json.loads(p_match.stdout).get("renamed"), "同格同 conv_id AXMenu 应命中")
+        self.assertTrue(json.loads(p_match.stdout).get("renamed"), "a same-cell AXMenu with the same conv_id should match")
 
-        # 拒绝其他会话的隐藏 AXMenu（frame_w=0 且 menu_id 不匹配）
+        # Reject another conversation's hidden AXMenu (frame_w=0 and menu_id mismatch)
         p_other = subprocess.run(
             [
                 str(helper_bin), "self-test-rename-fixture",
@@ -3366,9 +3366,9 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_other.returncode, 0, p_other.stderr)
-        self.assertFalse(json.loads(p_other.stdout).get("renamed"), "不得误命中其他会话的隐藏 AXMenu")
+        self.assertFalse(json.loads(p_other.stdout).get("renamed"), "must not match another conversation's hidden AXMenu")
 
-        # 窗口级已展开菜单（frame_w=178 且含重命名）即使无 id 也应命中
+        # A window-level expanded menu (frame_w=178 with Rename) should match even without an id
         p_open = subprocess.run(
             [
                 str(helper_bin), "self-test-rename-fixture",
@@ -3382,12 +3382,12 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_open.returncode, 0, p_open.stderr)
-        self.assertTrue(json.loads(p_open.stdout).get("renamed"), "已展开的可见 AXMenu 应命中")
+        self.assertTrue(json.loads(p_open.stdout).get("renamed"), "an expanded visible AXMenu should match")
 
     def test_ax_helper_rename_confirm_button_real_fixture(self):
-        """基于真机 AXSheet 夹具：命中 id=tab_stop_确认 / desc=确认，拒绝取消按钮及禁用态。"""
+        """Based on real-device AXSheet fixtures: id=tab_stop_确认 / desc=确认 matches; a cancel button and a disabled state are rejected."""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
-        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+        self.assertTrue(helper_bin.is_file(), f"compiled {helper_bin} is missing")
         p_ok = subprocess.run(
             [
                 str(helper_bin), "self-test-rename-fixture",
@@ -3399,7 +3399,7 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
-        self.assertTrue(json.loads(p_ok.stdout).get("renamed"), "真机确认按钮 tab_stop_确认 应命中")
+        self.assertTrue(json.loads(p_ok.stdout).get("renamed"), "the real-device confirm button tab_stop_确认 should match")
 
         p_cancel = subprocess.run(
             [
@@ -3412,7 +3412,7 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_cancel.returncode, 0, p_cancel.stderr)
-        self.assertFalse(json.loads(p_cancel.stdout).get("renamed"), "取消按钮 tab_stop_取消 不得命中")
+        self.assertFalse(json.loads(p_cancel.stdout).get("renamed"), "the cancel button tab_stop_取消 must not match")
 
         p_disabled = subprocess.run(
             [
@@ -3425,10 +3425,10 @@ function run(argv) {
             capture_output=True, text=True, timeout=5,
         )
         self.assertEqual(p_disabled.returncode, 0, p_disabled.stderr)
-        self.assertFalse(json.loads(p_disabled.stdout).get("renamed"), "禁用态确认按钮不得命中")
+        self.assertFalse(json.loads(p_disabled.stdout).get("renamed"), "a disabled confirm button must not match")
 
     def test_continue_resets_quota_on_result_progress(self):
-        """上次续跑后 result.md 变大应重置无进展续跑额度，累计可超过 2 次最终写 DONE 成功。"""
+        """When result.md grows after the last continue, the no-progress continue budget resets; more than 2 continues total are allowed before finally writing DONE successfully."""
         env = self._base_env(connected=[self.parent_a], extra={
             "FAKE_SKIP_INITIAL_RESULT": "1",
             "FAKE_CONV_ID": "sidebar.conversation.c_progress_reset",
@@ -3436,7 +3436,7 @@ function run(argv) {
                 "idle", "idle_with_result_grow", "idle", "idle", "busy_and_done"
             ]),
             "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
-            # 依据: 缩短假 helper 状态巡检间隔以加速单测。
+            # Basis: shorten the fake helper status poll interval to speed up the unit test.
             "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "0.2",
         })
         p = subprocess.run([str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief),
@@ -3444,10 +3444,10 @@ function run(argv) {
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         cont_calls = [item for item in self._read_logs() if item["cmd"] == "continue-conv"]
-        self.assertGreaterEqual(len(cont_calls), 3, f"有进展重置后应允许续跑超过 2 次: {cont_calls}")
+        self.assertGreaterEqual(len(cont_calls), 3, f"after a progress reset, more than 2 continues should be allowed: {cont_calls}")
 
     def test_rechecks_conv_status_before_exit_16(self):
-        """判退 16 前会最后复核一次会话状态，若会话忙则继续等待直至 DONE。"""
+        """Before exiting 16, the conversation state is rechecked once; if it is busy, keep waiting until DONE."""
         env = self._base_env(connected=[self.parent_a], extra={
             "FAKE_SKIP_INITIAL_RESULT": "1",
             "FAKE_CONV_ID": "sidebar.conversation.c_recheck_16",
@@ -3455,25 +3455,25 @@ function run(argv) {
                 "idle", "idle", "idle", "busy_and_done"
             ]),
             "FAKE_CONTINUE_RESULT_DIR": str(self.child_a),
-            # 依据: 缩短假 helper 状态巡检间隔以加速单测。
+            # Basis: shorten the fake helper status poll interval to speed up the unit test.
             "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "0.2",
         })
         p = subprocess.run([str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief),
                             "--timeout", "0.2", "--poll", "0.2"], env=env,
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("判停前复核会话", p.stderr)
+        self.assertIn("rechecked before declaring stop", p.stderr)
     def test_click_stop_called_on_sigterm_and_timeout(self):
-        """项 3（真停）：超时与 SIGTERM 先调 click-stop 停掉对话再释放租约；旧版 helper 不支持 click-stop 时自动回退 stop-conv。"""
+        """Item 3 (real stop): on timeout and SIGTERM, call click-stop to stop the conversation before releasing the lease; fall back to stop-conv when the old helper lacks click-stop."""
         cid = "sidebar.conversation.c_stop001"
-        # 1) 超时触发 click-stop
+        # 1) timeout triggers click-stop
         env = self._base_env(
             connected=[self.parent_a],
             extra={
                 "FAKE_CONV_ID": cid,
                 "FAKE_SKIP_INITIAL_RESULT": "1",
                 "GEMINI_APP_RUN_CONTINUE_CHECK_SEC": "60",
-                # 依据: 单元测试用 0.5s 活跃窗口与 1.2s 超时快速验证超时真停路径。
+                # Basis: the unit test uses a 0.5s activity window and 1.2s timeout to quickly verify the real-stop path on timeout.
                 "GEMINI_APP_ACTIVE_WINDOW_SECS": "0.5",
                 "GEMINI_APP_EXTEND_STEP_SECS": "1.0",
             },
@@ -3489,7 +3489,7 @@ function run(argv) {
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertTrue(st.get("stop_verified"), st)
 
-        # 2) 已开工后收到 SIGTERM 且旧 helper 不支持 click-stop ⇒ 自动回退 stop-conv 并退 130
+        # 2) after starting, SIGTERM arrives and the old helper lacks click-stop => fall back to stop-conv and exit 130
         self.log_file.unlink()
         env2 = self._base_env(
             connected=[self.parent_a],
@@ -3521,7 +3521,7 @@ function run(argv) {
         self.assertEqual(len(fallback_logs), 1, self._read_logs())
 
     def test_segmented_timing_recorded_in_state(self):
-        """项 4（分段计时）：任务状态 JSON 完整记录 queue_seconds / queue_wait_seconds / dispatch_seconds / generate_seconds。"""
+        """Item 4 (segmented timing): the task state JSON fully records queue_seconds / queue_wait_seconds / dispatch_seconds / generate_seconds."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={"FAKE_DISPATCH_DELAY": "0.25"},
@@ -3539,7 +3539,7 @@ function run(argv) {
         self.assertGreaterEqual(st["dispatch_seconds"], 0.2, st)
 
     def test_quality_gate_auto_followup_passes_on_retry(self):
-        """项 5a（交回自检追问补全通过）：首交缺五段及验收文件时自动去 DONE 并在同会话追问，补齐后通过。"""
+        """Item 5a (hand-back check follow-up passes): when the first hand-back lacks sections and the acceptance file, automatically strip DONE and follow up in the same conversation, passing after it completes."""
         brief_q = self.root / "brief_q.md"
         brief_q.write_text("# 测试任务\n\n## 怎么算过\n- 生成 `report.txt`\n- 跑 pytest 全部通过\n", encoding="utf-8")
         good_result = (
@@ -3570,7 +3570,7 @@ function run(argv) {
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         cont_logs = [r for r in self._read_logs() if r["cmd"] == "continue-conv"]
         self.assertEqual(len(cont_logs), 1, self._read_logs())
-        self.assertIn("交回自检未过·第 1/2 轮追问", cont_logs[0]["prompt"])
+        self.assertIn("[Hand-back check failed - follow-up 1/2]", cont_logs[0]["prompt"])
         self.assertIn("report.txt", cont_logs[0]["prompt"])
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
         self.assertEqual(st.get("quality_followups"), 1, st)
@@ -3579,7 +3579,7 @@ function run(argv) {
         self.assertTrue(res_text.startswith("状态: ok"), res_text)
 
     def test_quality_gate_downgrades_to_partial_after_two_followups(self):
-        """项 5b（交回自检 2 轮仍不合格降级 partial）：追问满 2 轮仍缺段时自动改首行为 状态: partial 并交回主线。"""
+        """Item 5b (2 failed hand-back checks downgrade to partial): after 2 follow-ups still missing sections, set the first line to 状态: partial and hand back to the main line."""
         bad_result = "依然没写五段\nDONE\n"
         env = self._base_env(
             connected=[self.parent_a],
@@ -3603,11 +3603,25 @@ function run(argv) {
         self.assertEqual(st.get("quality_followups"), 2, st)
         self.assertTrue(st.get("quality_downgraded"), st)
         res_text = Path(p.stdout.strip()).read_text(encoding="utf-8")
-        self.assertTrue(res_text.startswith("状态: partial"), res_text)
-        self.assertIn("[自动自检降级]", res_text)
+        self.assertTrue(res_text.startswith("Status: partial"), res_text)
+        self.assertIn("[auto-check downgrade]", res_text)
+
+    def test_brief_model_tier_detects_marker_after_heading(self):
+        """The heavy-tier marker is found after a Chinese or English brief heading."""
+        loader = importlib.machinery.SourceFileLoader("gemini_app_run_tier", str(CLI_BIN))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for heading in ("## 任务书", "## 任务", "## Task", "## Brief"):
+            brief = self.root / "tier_brief.md"
+            brief.write_text(f"{heading}\n[重] 复杂架构方案\n", encoding="utf-8")
+            self.assertEqual(mod.detect_brief_model_tier(brief), "strongest", heading)
+        plain = self.root / "plain_brief.md"
+        plain.write_text("## Result\n测试任务\n", encoding="utf-8")
+        self.assertEqual(mod.detect_brief_model_tier(plain), "default")
 
     def test_model_tier_heavy_marker_and_unreadable_ax(self):
-        """项 6（模型档位识别与 AX 不可读明确上报）：首行含 [重]/[方案] 记 requested_model_tier=strongest 并调 read-model，读不到明确标 model_readable=False。"""
+        """Item 6 (model tier detection and explicit AX-unreadable reporting): a first line with [重]/[方案] records requested_model_tier=strongest and calls read-model; unreadable is explicitly marked model_readable=False."""
         heavy_brief = self.root / "heavy_brief.md"
         heavy_brief.write_text("[重] 复杂架构方案\n正文内容\n", encoding="utf-8")
         env = self._base_env(connected=[self.parent_a])
@@ -3616,7 +3630,7 @@ function run(argv) {
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("模型档位 AX 不可读", p.stderr)
+        self.assertIn("model tier is AX-unreadable", p.stderr)
         read_logs = [r for r in self._read_logs() if r["cmd"] == "read-model"]
         self.assertEqual(len(read_logs), 1, self._read_logs())
         st = json.loads(next((self.state_dir / "tasks").glob("*.json")).read_text(encoding="utf-8"))
@@ -3625,7 +3639,7 @@ function run(argv) {
         self.assertEqual(st.get("model_tier"), "", st)
 
     def test_precheck_skips_ghost_conv_not_found_when_gemini_running(self):
-        """候选复用会话在 Gemini 运行中但侧边栏已不存在(conv_found=False)时，预检应跳过并排除该幽灵槽位。"""
+        """When a reuse candidate exists while Gemini runs but is gone from the sidebar (conv_found=False), the precheck should skip and exclude that ghost slot."""
         mount = os.path.realpath(str(self.parent_a))
         self.state_dir.mkdir(parents=True, exist_ok=True)
         (self.state_dir / "conv_pool.json").write_text(json.dumps({
@@ -3661,7 +3675,7 @@ function run(argv) {
         self.assertEqual(dispatches[0]["preferred_convs"], ["sidebar.conversation.c_alive"])
 
     def test_codex_setup_and_example_include_long_tool_timeout(self):
-        """Codex MCP 配置模板与 setup-agent.sh 应包含 tool_timeout_sec = 3600，避免长任务 60s 超时断开。"""
+        """The Codex MCP config template and setup-agent.sh should include tool_timeout_sec = 3600, avoiding a 60s timeout disconnect on long tasks."""
         repo_root = Path(__file__).resolve().parent
         example_toml = (repo_root / "examples" / "codex-config.toml").read_text(encoding="utf-8")
         setup_sh = (repo_root / "scripts" / "setup-agent.sh").read_text(encoding="utf-8")
@@ -3669,7 +3683,7 @@ function run(argv) {
         self.assertIn("tool_timeout_sec = 3600", setup_sh)
 
     def test_explicit_model_flag_passed_to_dispatch_and_recorded_in_state(self):
-        """显式传 --model 时应透传给 helper dispatch 并记录实际生效的 model_tier。"""
+        """An explicit --model should pass through to the helper dispatch and record the effective model_tier."""
         env = self._base_env(connected=[self.parent_a])
         p = subprocess.run(
             [str(CLI_BIN), "--dir", str(self.child_a), "--brief", str(self.brief), "--model", "Neon", "--timeout", "1", "--poll", "0.2"],
@@ -3685,7 +3699,7 @@ function run(argv) {
         self.assertTrue(st.get("model_readable"), st)
 
     def test_default_model_env_var_and_cli_override_precedence(self):
-        """GEMINI_APP_DEFAULT_MODEL 在未传 --model 时生效，显式 --model 优先级高于环境变量。"""
+        """GEMINI_APP_DEFAULT_MODEL applies when --model is not given, and an explicit --model takes precedence over the environment variable."""
         env = self._base_env(connected=[self.parent_a])
         env["GEMINI_APP_DEFAULT_MODEL"] = "Neon"
         p1 = subprocess.run(
@@ -3702,7 +3716,7 @@ function run(argv) {
         self.assertEqual([d.get("model") for d in dispatches], ["Neon", "Hydrogen"])
 
     def test_mcp_server_exposes_and_forwards_optional_model_param(self):
-        """mcp_server.py 保持三工具列表不变，并在 dispatch/followup 上暴露可选 model 参数。"""
+        """mcp_server.py keeps the three-tool list unchanged and exposes an optional model parameter on dispatch/followup."""
         mcp_script = Path(__file__).resolve().parent / "mcp_server.py"
         reqs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "test", "version": "1.0"}}},
@@ -3723,7 +3737,7 @@ function run(argv) {
                 self.assertNotIn("model", t["inputSchema"]["required"])
 
     def test_pool_all_busy_stops_after_max_retries(self):
-        """Issue #10: 连续 pool_all_busy 达到最大重试上限后应快速退出 13，避免死循环高频扫侧边栏。"""
+        """Issue #10: after consecutive pool_all_busy reaches the max retries, exit 13 quickly to avoid a loop hammering the sidebar."""
         env = self._base_env(
             connected=[self.parent_a],
             extra={
@@ -3738,11 +3752,11 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 13, (p.stdout, p.stderr))
         dispatches = [r for r in self._read_logs() if r["cmd"] == "dispatch"]
-        self.assertEqual(len(dispatches), 3, f"首轮 1 次 + 最多重试 2 次 = 3 次：{dispatches}")
-        self.assertIn("已停止重试", p.stderr)
+        self.assertEqual(len(dispatches), 3, f"1 initial + at most 2 retries = 3: {dispatches}")
+        self.assertIn("stopped retrying", p.stderr)
 
     def test_pool_all_busy_aborts_when_gemini_app_manually_closed(self):
-        """Issue #10: 重试期间检测到 Gemini.app 被手动关闭，立即退出 13，不再强行拉起客户端。"""
+        """Issue #10: when Gemini.app is manually closed during retries, exit 13 at once without force-launching the client."""
         pids_file = self.root / "fake_gemini_pids.txt"
         pids_file.write_text("99999\n", encoding="utf-8")
         env = self._base_env(
@@ -3761,11 +3775,11 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 13, (p.stdout, p.stderr))
         dispatches = [r for r in self._read_logs() if r["cmd"] == "dispatch"]
-        self.assertEqual(len(dispatches), 1, f"手动关闭后不应再发起第 2 次派发：{dispatches}")
-        self.assertIn("已被手动关闭", p.stderr)
+        self.assertEqual(len(dispatches), 1, f"no second dispatch after a manual close: {dispatches}")
+        self.assertIn("was manually closed", p.stderr)
 
     def test_invalid_convs_marked_dirty_in_pool_and_excluded(self):
-        """Issue #10: ax_helper 返回 invalid_convs 时立即在 conv_pool.json 标脏并快速退出 13。"""
+        """Issue #10: when ax_helper returns invalid_convs, mark them dirty in conv_pool.json at once and exit 13 quickly."""
         bad_cid = "sidebar.conversation.c_bad_mount01"
         self._seed_pool_with_conv(bad_cid)
         env = self._base_env(
@@ -3788,7 +3802,7 @@ function run(argv) {
         self.assertEqual(entry.get("last_outcome"), "mount_mismatch", entry)
 
     def test_followup_mount_mismatch_marks_slot_dirty_in_pool(self):
-        """Issue #10: followup 命中防串话护栏目录不匹配时，顺手把该槽位在池中标脏，避免后续 dispatch 反复扫。"""
+        """Issue #10: when followup hits the cross-talk guard folder mismatch, mark that slot dirty in the pool so later dispatches do not rescan it."""
         bad_cid = "sidebar.conversation.c_bad_fu01"
         self._seed_pool_with_conv(bad_cid)
         env = self._base_env(
@@ -3809,7 +3823,7 @@ function run(argv) {
         self.assertEqual(entry.get("last_outcome"), "mount_mismatch", entry)
 
     def test_check_reports_screen_locked_and_display_asleep(self):
-        """cmd_check 应在屏幕锁屏或显示器息屏时明确提示对应状态。"""
+        """cmd_check should clearly report the corresponding state when the screen is locked or the display is asleep."""
         import io
         from contextlib import redirect_stdout
         from importlib.machinery import SourceFileLoader
@@ -3821,7 +3835,7 @@ function run(argv) {
         try:
             mod.run_helper_json = lambda _args: (0, {
                 "ok": True,
-                "message": "锁屏提示",
+                "message": "lock notice",
                 "gemini_running": True,
                 "connected_folders": [],
                 "screen_locked": True,
@@ -3831,11 +3845,11 @@ function run(argv) {
             with redirect_stdout(buf):
                 rc = mod.cmd_check(None)
             self.assertEqual(rc, 0)
-            self.assertIn("已锁屏", buf.getvalue())
+            self.assertIn("locked", buf.getvalue())
 
             mod.run_helper_json = lambda _args: (0, {
                 "ok": True,
-                "message": "息屏提示",
+                "message": "display-sleep notice",
                 "gemini_running": True,
                 "connected_folders": [],
                 "screen_locked": False,
@@ -3845,11 +3859,11 @@ function run(argv) {
             with redirect_stdout(buf2):
                 rc2 = mod.cmd_check(None)
             self.assertEqual(rc2, 0)
-            self.assertIn("显示器息屏", buf2.getvalue())
+            self.assertIn("display asleep", buf2.getvalue())
 
             mod.run_helper_json = lambda _args: (0, {
                 "ok": True,
-                "message": "免密宽限期提示",
+                "message": "password-free grace notice",
                 "gemini_running": True,
                 "connected_folders": [],
                 "screen_locked": True,
@@ -3861,13 +3875,13 @@ function run(argv) {
             with redirect_stdout(buf3):
                 rc3 = mod.cmd_check(None)
             self.assertEqual(rc3, 0)
-            self.assertIn("免密屏保/熄屏宽限期", buf3.getvalue())
+            self.assertIn("password-free screen-saver/display-sleep grace period", buf3.getvalue())
             self.assertIn("120s", buf3.getvalue())
         finally:
             mod.run_helper_json = orig
 
     def test_setup_agent_handles_empty_and_invalid_mcp_json(self):
-        """setup-agent.sh 遇到空的 Antigravity/Cursor MCP 配置文件应视为空对象，遇损坏 JSON 应保留备份并明确报错。"""
+        """setup-agent.sh should treat an empty Antigravity/Cursor MCP config file as an empty object, and on corrupt JSON keep a backup and report a clear error."""
         setup_script = WORK_DIR / "scripts" / "setup-agent.sh"
         with tempfile.TemporaryDirectory(prefix="gapp-setup-json-") as td:
             fake_home = Path(td)
@@ -3896,18 +3910,18 @@ function run(argv) {
             d_cur = json.loads(cur_cfg.read_text(encoding="utf-8"))
             self.assertIn("gemini-app", d_cur.get("mcpServers", {}))
 
-            # 损坏的非空 JSON 应失败并保留 .json.bak
+            # Corrupt non-empty JSON should fail and keep a .json.bak
             agy_cfg.write_text("{broken json", encoding="utf-8")
             p_bad = subprocess.run(
                 ["bash", str(setup_script), "--agent", "antigravity"],
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p_bad.returncode, 0, (p_bad.stdout, p_bad.stderr))
-            self.assertIn("原文件已备份", p_bad.stderr + p_bad.stdout)
+            self.assertIn("the original was backed up", p_bad.stderr + p_bad.stdout)
             self.assertTrue(agy_cfg.with_suffix(".json.bak").is_file())
 
     def test_install_sh_inplace_dry_run_skips_self_copy(self):
-        """在安装目录原地运行 install.sh 时应识别同目录并跳过覆盖/删除子目录。"""
+        """Running install.sh in place inside the install directory should detect the same directory and skip overwriting/deleting subdirectories."""
         install_sh = WORK_DIR / "install.sh"
         p = subprocess.run(
             ["bash", str(install_sh), "--prefix", str(WORK_DIR), "--dry-run"],
@@ -3915,10 +3929,10 @@ function run(argv) {
             text=True,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-        self.assertIn("原地运行", p.stdout)
+        self.assertIn("in place", p.stdout)
 
     def test_uninstall_refuses_to_delete_home_dir(self):
-        """uninstall.sh 在 GEMINIDOCK_DIR 指向 HOME 时必须拒绝删除，且 HOME 与其中的文件保持不变。"""
+        """uninstall.sh must refuse deletion when GEMINIDOCK_DIR points to HOME, leaving HOME and its files unchanged."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-home-") as td:
             fake_home = Path(td)
             planted = fake_home / "keep-me.txt"
@@ -3931,11 +3945,11 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
-            self.assertTrue(planted.is_file(), "HOME 内文件不得被删除")
+            self.assertTrue(fake_home.is_dir(), "the HOME directory must not be deleted")
+            self.assertTrue(planted.is_file(), "files inside HOME must not be deleted")
 
     def test_setup_mcp_refuses_to_delete_home_dir(self):
-        """setup-mcp.sh --uninstall 在 GEMINI_APP_MCP_DIR 指向 HOME 时必须拒绝删除。"""
+        """setup-mcp.sh --uninstall must refuse deletion when GEMINI_APP_MCP_DIR points to HOME."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-mcp-") as td:
             fake_home = Path(td)
             planted = fake_home / "keep-me.txt"
@@ -3948,11 +3962,11 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
-            self.assertTrue(planted.is_file(), "HOME 内文件不得被删除")
+            self.assertTrue(fake_home.is_dir(), "the HOME directory must not be deleted")
+            self.assertTrue(planted.is_file(), "files inside HOME must not be deleted")
 
     def test_uninstall_removes_install_dir_with_marker(self):
-        """uninstall.sh 对含 gemini-app-run 标记的合法安装目录应正常删除。"""
+        """uninstall.sh should delete a legitimate install directory that contains the gemini-app-run marker."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-ok-") as td:
             fake_home = Path(td) / "home"
             fake_home.mkdir()
@@ -3967,10 +3981,10 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertFalse(install_dir.exists(), "含标记的安装目录应被删除")
+            self.assertFalse(install_dir.exists(), "a marked install directory should be deleted")
 
     def test_uninstall_refuses_dir_without_marker(self):
-        """uninstall.sh 对不含 gemini-app-run 标记的目录应拒绝删除并保留内容。"""
+        """uninstall.sh should refuse deletion and keep the contents of a directory without the gemini-app-run marker."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-nomarker-") as td:
             fake_home = Path(td) / "home"
             fake_home.mkdir()
@@ -3986,11 +4000,11 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(install_dir.is_dir(), "无标记目录不得被删除")
-            self.assertTrue(planted.is_file(), "无标记目录内文件不得被删除")
+            self.assertTrue(install_dir.is_dir(), "an unmarked directory must not be deleted")
+            self.assertTrue(planted.is_file(), "files inside an unmarked directory must not be deleted")
 
     def test_setup_colab_refuses_dir_without_marker(self):
-        """setup-colab.sh --uninstall 对不含 run-colab-mcp.sh 标记的 COLAB_DIR 应拒绝删除。"""
+        """setup-colab.sh --uninstall should refuse deletion of a COLAB_DIR without the run-colab-mcp.sh marker."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-colab-") as td:
             fake_home = Path(td) / "home"
             fake_home.mkdir()
@@ -4007,11 +4021,11 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(colab_dir.is_dir(), "无标记目录不得被删除")
-            self.assertTrue(planted.is_file(), "无标记目录内文件不得被删除")
+            self.assertTrue(colab_dir.is_dir(), "an unmarked directory must not be deleted")
+            self.assertTrue(planted.is_file(), "files inside an unmarked directory must not be deleted")
 
     def test_uninstall_refuses_home_even_with_marker(self):
-        """uninstall.sh 即使 HOME 内含 gemini-app-run 标记，也必须因 HOME 护栏拒绝删除，标记不得放行。"""
+        """Even if HOME contains a gemini-app-run marker, uninstall.sh must refuse deletion due to the HOME guard; the marker must not let it pass."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-home-marker-") as td:
             fake_home = Path(td) / "home"
             fake_home.mkdir()
@@ -4025,12 +4039,12 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
-            self.assertTrue((fake_home / "keep-me.txt").is_file(), "HOME 内文件不得被删除")
-            self.assertTrue((fake_home / "gemini-app-run").is_file(), "HOME 内标记文件不得被删除")
+            self.assertTrue(fake_home.is_dir(), "the HOME directory must not be deleted")
+            self.assertTrue((fake_home / "keep-me.txt").is_file(), "files inside HOME must not be deleted")
+            self.assertTrue((fake_home / "gemini-app-run").is_file(), "the marker file inside HOME must not be deleted")
 
     def test_setup_mcp_refuses_home_even_with_marker(self):
-        """setup-mcp.sh --uninstall 即使 HOME 内含 package.json 标记，也必须因 HOME 护栏拒绝删除。"""
+        """Even if HOME contains a package.json marker, setup-mcp.sh --uninstall must refuse deletion due to the HOME guard."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-mcp-marker-") as td:
             fake_home = Path(td) / "home"
             fake_home.mkdir()
@@ -4043,11 +4057,11 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
-            self.assertTrue((fake_home / "package.json").is_file(), "HOME 内标记文件不得被删除")
+            self.assertTrue(fake_home.is_dir(), "the HOME directory must not be deleted")
+            self.assertTrue((fake_home / "package.json").is_file(), "the marker file inside HOME must not be deleted")
 
     def test_uninstall_refuses_home_ancestor_with_marker(self):
-        """uninstall.sh 对 HOME 的父目录（即使含标记）也必须拒绝删除，仅靠标记不得放行。"""
+        """uninstall.sh must refuse deletion of HOME's parent directory (even with a marker); the marker alone must not let it pass."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-ancestor-marker-") as td:
             root = Path(td)
             fake_home = root / "home"
@@ -4062,12 +4076,12 @@ function run(argv) {
                 env=env, capture_output=True, text=True,
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(root.is_dir(), "HOME 父目录不得被删除")
-            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
-            self.assertTrue((root / "keep-me.txt").is_file(), "父目录内文件不得被删除")
+            self.assertTrue(root.is_dir(), "HOME's parent directory must not be deleted")
+            self.assertTrue(fake_home.is_dir(), "the HOME directory must not be deleted")
+            self.assertTrue((root / "keep-me.txt").is_file(), "files inside the parent directory must not be deleted")
 
     def test_uninstall_refuses_relative_path_with_marker(self):
-        """uninstall.sh 对相对路径（即使含标记）也必须拒绝删除。"""
+        """uninstall.sh must refuse deletion of a relative path (even with a marker)."""
         with tempfile.TemporaryDirectory(prefix="gapp-guard-relative-marker-") as td:
             root = Path(td)
             fake_home = root / "home"
@@ -4083,12 +4097,12 @@ function run(argv) {
                 env=env, capture_output=True, text=True, cwd=str(root),
             )
             self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
-            self.assertTrue(rel.is_dir(), "相对路径目录不得被删除")
-            self.assertTrue((rel / "gemini-app-run").is_file(), "相对路径目录内标记文件不得被删除")
+            self.assertTrue(rel.is_dir(), "a relative-path directory must not be deleted")
+            self.assertTrue((rel / "gemini-app-run").is_file(), "the marker file inside a relative-path directory must not be deleted")
 
     def test_native_helper_wake_transition_race_and_fail_safe(self):
-        """原生 helper 唤醒状态机：入口严格 fail-safe、解盾过渡期瞬态 nil 防抖不误早退、明确真锁屏零延迟中止、持续 nil 超时 fail-safe 中止且保留权威诊断。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """Native helper wake state machine: strict fail-safe entry, transient nil debounce during the unshield transition without an early exit, zero-delay abort on a definite real lock, fail-safe abort on a persistent-nil timeout, and authoritative diagnostics retained."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
 
         def run_wake(frames, extra_args=None):
             cmd = [str(HELPER_BIN), "self-test-wake-transition", "--frames-json", json.dumps(frames)]
@@ -4101,7 +4115,7 @@ function run(argv) {
         t0 = 1_700_000_000.0
         grace_ok_lt = t0 + 3600.0
 
-        # 1) 入口真密码锁屏（keybag=1）-> 立即 fail-safe 拦截，零唤醒动作
+        # 1) real password lock at entry (keybag=1) -> immediate fail-safe interception, no wake action
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": True, "keybag_lock_state": 1, "screen_locked_time": t0 - 1.0, "screen_saver_running": False, "has_window": False, "timestamp": t0},
         ])
@@ -4111,7 +4125,7 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 0)
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 0)
 
-        # 2) 入口瞬态 nil（lock_ui_showing=None / screen_locked_time=None）-> 入口仍严格 fail-safe 零唤醒
+        # 2) transient nil at entry (lock_ui_showing=None / screen_locked_time=None) -> the entry stays strictly fail-safe with no wake
         for bad_entry in (
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": None, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0},
@@ -4124,7 +4138,7 @@ function run(argv) {
             self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 0, d)
             self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 0, d)
 
-        # 3) 免密息屏宽限期唤醒过渡期：CGSSessionScreenLockedTime 先变 nil 持续 2 帧，随后 CGSSessionScreenIsLocked 变 false 且拿到主窗口 -> 不误早退且瞬态帧不调 stop_saver
+        # 3) password-free display-sleep grace wake transition: CGSSessionScreenLockedTime becomes nil for 2 frames, then CGSSessionScreenIsLocked becomes false and the main window is obtained -> no early exit and no stop_saver on transient frames
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 0.15},
@@ -4137,7 +4151,7 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 1)
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 0)
 
-        # 4) 免密屏保唤醒过渡期：isScreenLockUIShowing 单帧返回 nil 后解盾 -> 成功拿窗
+        # 4) password-free screen-saver wake transition: isScreenLockUIShowing returns nil for one frame, then the shield lifts -> window obtained successfully
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": None, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0 + 0.15},
@@ -4147,7 +4161,7 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 1)
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 1)
 
-        # 5) 唤醒中途出现明确真密码锁屏（lock_ui_showing=True 或 keybag=1）-> 零防抖当帧立即中止，且不消费后续已解盾帧
+        # 5) a definite real password lock appears mid-wake (lock_ui_showing=True or keybag=1) -> abort immediately that frame with zero debounce, without consuming later unshielded frames
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": True, "keybag_lock_state": 1, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 0.15},
@@ -4157,10 +4171,10 @@ function run(argv) {
         self.assertEqual(d.get("window_unavailable_reason"), "wake_aborted_password_locked", d)
         self.assertIs(d.get("password_required"), True)
         self.assertEqual(d.get("keybag_lock_state"), 1)
-        self.assertIn("安全唤醒中途检测到真密码锁屏", d.get("error", ""))
+        self.assertIn("a real password lock was detected mid-wake", d.get("error", ""))
         self.assertEqual(d["step_timings_ms"]["poll_steps"], 0)
 
-        # 6) 唤醒中途持续瞬态 nil 超过防抖上限（>=1.2s）-> 严格 fail-safe 中止，保留失败快照诊断
+        # 6) a persistent transient nil mid-wake past the debounce limit (>=1.2s) -> strict fail-safe abort, retaining the failure snapshot diagnostics
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 0.15},
@@ -4170,9 +4184,9 @@ function run(argv) {
         self.assertEqual(d.get("window_unavailable_reason"), "wake_aborted_indeterminate", d)
         self.assertIs(d.get("screen_locked"), True)
         self.assertIs(d.get("password_required"), True)
-        self.assertIn("fail-safe 中止唤醒", d.get("error", ""))
+        self.assertIn("aborted fail-safe", d.get("error", ""))
 
-        # 7) 唤醒超时仍显示器休眠 -> 明确归因 wake_timeout_display_asleep
+        # 7) wake times out with the display still asleep -> attributed to wake_timeout_display_asleep
         rc, d = run_wake([
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 6.5},
@@ -4180,9 +4194,9 @@ function run(argv) {
         self.assertEqual(rc, 11, d)
         self.assertEqual(d.get("window_unavailable_reason"), "wake_timeout_display_asleep", d)
         self.assertIs(d.get("display_asleep"), True)
-        self.assertIn("休眠/息屏状态", d.get("error", ""))
+        self.assertIn("display is asleep", d.get("error", ""))
 
-        # 8) 唤醒后屏幕已解盾亮起但仍无主窗口 -> 明确归因 wake_timeout_no_window
+        # 8) after the wake the screen is unshielded and lit but there is still no main window -> attributed to wake_timeout_no_window
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": False, "display_asleep": False, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 6.5},
@@ -4191,9 +4205,9 @@ function run(argv) {
         self.assertEqual(d.get("window_unavailable_reason"), "wake_timeout_no_window", d)
         self.assertIs(d.get("screen_locked"), False)
         self.assertIs(d.get("display_asleep"), False)
-        self.assertIn("WindowServer 尚未暴露 Gemini 主窗口", d.get("error", ""))
+        self.assertIn("WindowServer has not exposed the Gemini main window", d.get("error", ""))
 
-        # 9) 唤醒中途宽限期进入 <=5s 临界到期 -> 零防抖立即中止 wake_aborted_password_locked
+        # 9) the grace period hits <=5s mid-wake -> abort immediately with zero debounce as wake_aborted_password_locked
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": t0 + 10.0, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": t0 + 10.0, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 5.1},
@@ -4201,9 +4215,9 @@ function run(argv) {
         self.assertEqual(rc, 11, d)
         self.assertEqual(d.get("window_unavailable_reason"), "wake_aborted_password_locked", d)
         self.assertIs(d.get("password_required"), True)
-        self.assertIn("宽限期已到期或为立即锁屏", d.get("error", ""))
+        self.assertIn("grace period expired or locks immediately", d.get("error", ""))
 
-        # 10) 免密宽限期唤醒超过 0.6s 仍锁屏触发兜底 stop_saver 一次，且超时仍锁屏归因 wake_timeout_screen_locked
+        # 10) a password-free grace wake past 0.6s still locked triggers the fallback stop_saver once, and a timeout still locked is attributed to wake_timeout_screen_locked
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0 + 0.7},
@@ -4216,9 +4230,9 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 1)
 
     def test_dispatch_exit11_preserves_ax_lock_diagnostics_in_state_and_log(self):
-        """派发返回 code=11 且携带 ax_helper 锁屏/休眠诊断字段时，gemini-app-run 必须将全部诊断字段保留到 task state JSON 与失败日志中。"""
+        """When dispatch returns code=11 with ax_helper lock/sleep diagnostic fields, gemini-app-run must keep all diagnostic fields in the task state JSON and the failure log."""
         diag_payload = {
-            "error": "Gemini.app 已运行但未能获取主窗口（macOS 免密唤醒过渡期连续无法确认锁屏宽限状态）",
+            "error": "Gemini.app is running but the main window could not be obtained (during the macOS password-free wake transition the lock grace state stayed unconfirmed)",
             "screen_locked": True,
             "display_asleep": False,
             "password_required": True,
@@ -4260,11 +4274,11 @@ function run(argv) {
         self.assertEqual(st.get("window_unavailable_reason"), "wake_aborted_indeterminate")
 
     def test_prepare_pool_exit11_logs_ax_lock_diagnostics(self):
-        """prepare-pool 遇到 prepare-pool-slot 返回 code=11 及锁屏/休眠诊断字段时，失败日志须保留对应诊断字段。"""
+        """When prepare-pool hits prepare-pool-slot returning code=11 with lock/sleep diagnostic fields, the failure log must keep the corresponding diagnostic fields."""
         prep_fail = {
             "ok": False,
             "code": 11,
-            "error": "Gemini.app 已运行但未能获取主窗口（macOS 显示器当前处于休眠/息屏状态）",
+            "error": "Gemini.app is running but the main window could not be obtained (the macOS display is currently asleep)",
             "screen_locked": False,
             "display_asleep": True,
             "password_required": False,
@@ -4287,8 +4301,8 @@ function run(argv) {
         self.assertIn("window_unavailable_reason=wake_timeout_display_asleep", p.stderr)
 
     def test_native_helper_wake_display_asleep_stopsaver_retry_and_malformed_input(self):
-        """原生 helper 唤醒状态机回归：displayAsleep+has_window 不误返 wake_ok、黑屏→亮屏节流重试 stopSaver、中止释放保活、畸形帧有限步收束不死循环。"""
-        self.assertTrue(HELPER_BIN.exists(), f"未编译 {HELPER_BIN}")
+        """Native helper wake state machine regression: displayAsleep+has_window must not falsely return wake_ok; black-screen to lit-screen throttles stopSaver retries; an abort releases keep-alive; malformed frames converge in bounded steps without looping."""
+        self.assertTrue(HELPER_BIN.exists(), f"{HELPER_BIN} not compiled")
 
         def run_wake(frames, extra_args=None, timeout=5.0):
             cmd = [str(HELPER_BIN), "self-test-wake-transition", "--frames-json", json.dumps(frames)]
@@ -4301,7 +4315,7 @@ function run(argv) {
         t0 = 1_700_000_000.0
         grace_ok_lt = t0 + 3600.0
 
-        # 1) displayAsleep=True 且 has_window=True（残留 AX 句柄）绝不误返 wake_ok，超时必须归因 wake_timeout_display_asleep
+        # 1) displayAsleep=True and has_window=True (stale AX handle) must never falsely return wake_ok; a timeout is attributed to wake_timeout_display_asleep
         rc, d = run_wake([
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": True, "timestamp": t0},
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": True, "timestamp": t0 + 0.30},
@@ -4312,7 +4326,7 @@ function run(argv) {
         self.assertIs(d.get("display_asleep"), True)
         self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 1)
 
-        # 2) displayAsleep=True + has_window=True -> 仅在 display_asleep 翻转 False 后才返回 wake_ok
+        # 2) displayAsleep=True + has_window=True -> return wake_ok only after display_asleep flips to False
         rc, d = run_wake([
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": True, "timestamp": t0},
             {"screen_locked": False, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": None, "screen_saver_running": False, "has_window": True, "timestamp": t0 + 0.30},
@@ -4323,7 +4337,7 @@ function run(argv) {
         self.assertIs(d.get("display_asleep"), False)
         self.assertEqual(d["step_timings_ms"]["poll_steps"], 1)
 
-        # 3) 黑屏态(display_asleep=True + screen_saver_running=True)首帧不消耗 stopSaver，亮屏后按 0.8s 节流重试直到解盾成功
+        # 3) in the black-screen state (display_asleep=True + screen_saver_running=True) the first frame does not consume stopSaver; after the screen lights up, retry throttled at 0.8s until the shield lifts
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0 + 0.15},
@@ -4336,7 +4350,7 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["spawn_wake_count"], 1)
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 2)
 
-        # 4) 持续屏保护盾态下 stopSaver 受上限 3 次约束；indeterminate 防抖帧绝不调用 stopSaver 且中止时回调释放保活
+        # 4) under a persistent screen shield, stopSaver is capped at 3; indeterminate debounce frames never call stopSaver, and an abort releases keep-alive
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0},
             {"screen_locked": True, "display_asleep": False, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": True, "has_window": False, "timestamp": t0 + 0.90},
@@ -4358,7 +4372,7 @@ function run(argv) {
         self.assertEqual(d["step_timings_ms"]["stop_saver_count"], 0)
         self.assertEqual(d["step_timings_ms"]["abort_release_count"], 1)
 
-        # 5) 畸形输入防死循环：单帧未达超时、重复静止时间戳 + 超大 timeout、倒退时间戳均须在有限步内快速终止
+        # 5) malformed input must not loop: a single frame below timeout, repeated frozen timestamps with a huge timeout, and backward timestamps must all terminate in bounded steps
         rc, d = run_wake([
             {"screen_locked": True, "display_asleep": True, "lock_ui_showing": False, "keybag_lock_state": 0, "screen_locked_time": grace_ok_lt, "screen_saver_running": False, "has_window": False, "timestamp": t0},
         ], timeout=3.0)
@@ -4382,12 +4396,12 @@ function run(argv) {
         self.assertLessEqual(d["step_timings_ms"]["poll_steps"], 256)
 
     def test_followup_dispatch_exit11_preserves_ax_lock_diagnostics_in_state_and_log(self):
-        """--conv-id 追问失败返回 code=11 且携带锁屏/休眠诊断字段时，gemini-app-run 须在 state JSON 与日志中保留全部诊断字段。"""
+        """When a --conv-id follow-up fails with code=11 carrying lock/sleep diagnostic fields, gemini-app-run must keep all diagnostic fields in the state JSON and log."""
         cid = "sidebar.conversation.c_fu_lock11"
         cont_fail = {
             "ok": False,
             "code": 11,
-            "error": "未能读取 Gemini 主窗口或侧边栏，无法续跑（macOS 当前处于真密码锁屏状态）",
+            "error": "could not read the Gemini main window or sidebar; cannot continue (macOS is currently under a real password lock)",
             "screen_locked": True,
             "display_asleep": True,
             "password_required": True,
@@ -4427,7 +4441,7 @@ function run(argv) {
         self.assertEqual(st.get("window_unavailable_reason"), "password_locked")
 
     def test_composer_ready_and_read_model_timeouts_cover_wake_poll_window(self):
-        """inspect_composer_draft 与 probe_model_tier 调用 helper 的超时必须 >= 10s，大于 kWakePollTimeoutSec(6.0s)。"""
+        """The helper-call timeouts in inspect_composer_draft and probe_model_tier must be >= 10s, greater than kWakePollTimeoutSec(6.0s)."""
         loader = importlib.machinery.SourceFileLoader("gemini_app_run_timeout_check", str(CLI_BIN))
         spec = importlib.util.spec_from_loader(loader.name, loader)
         mod = importlib.util.module_from_spec(spec)
@@ -4456,10 +4470,10 @@ function run(argv) {
         self.assertGreaterEqual(by_cmd["read-model"], 10.0)
 
     def test_ax_helper_static_guards_keepalive_early_exit_and_skip_post_wait(self):
-        """源码静态护栏：进程级防息屏断言边界、continue/stop/rename 锁屏早退、dispatch reuse 分支 skipPostWait 透传、建窗守卫不覆盖及诊断一致。"""
+        """Source static guard: process-level anti-display-sleep assertion boundaries, early exit on lock for continue/stop/rename, skipPostWait pass-through in the dispatch reuse branch, window-creation guard not overwritten, and consistent diagnostics."""
         src = (WORK_DIR / "ax_helper.swift").read_text(encoding="utf-8")
 
-        # 1) P0-1: 进程级防息屏断言实现与 fail-safe 顺序边界
+        # 1) P0-1: process-level anti-display-sleep assertion implementation and fail-safe ordering boundary
         self.assertIn("import IOKit.pwr_mgt", src)
         self.assertIn("kIOPMAssertionTypePreventUserIdleDisplaySleep", src)
         self.assertIn("IOPMAssertionCreateWithName", src)
@@ -4481,12 +4495,12 @@ function run(argv) {
             self.assertLess(fail_safe_pos, get_mw_pos, fn_sig)
             self.assertLess(fail_safe_pos, acq_pos, fn_sig)
 
-        # 2) P1-4: 建窗前二次守卫严禁再用旧 wakeFailure ?? 覆盖 preCreateSnap
+        # 2) P1-4: the pre-create second guard must never overwrite preCreateSnap with a stale wakeFailure ??
         pre_guard_start = src.index("let preCreateSnap = readScreenLockSleepSnapshot()")
         pre_guard_block = src[pre_guard_start:pre_guard_start + 800]
         self.assertNotIn("wakeFailure ??", pre_guard_block)
 
-        # 3) P0-2: continue-conv / stop-conv / rename-conv 遇到 getMainWindowWithSafeWakeDetailed 失败须在 ensureSidebarVisible 之前早退
+        # 3) P0-2: continue-conv / stop-conv / rename-conv must exit early before ensureSidebarVisible when getMainWindowWithSafeWakeDetailed fails
         for cmd_marker in ('if cmd == "continue-conv" {', 'if cmd == "stop-conv" || cmd == "click-stop" {', 'if cmd == "rename-conv" {'):
             start = src.index(cmd_marker)
             block = src[start:start + 3000]
@@ -4498,7 +4512,7 @@ function run(argv) {
             self.assertIn("code: 11,", between, cmd_marker)
             self.assertIn("window_unavailable_reason: failure.reason.rawValue", between, cmd_marker)
 
-        # 4) P1-1: dispatch 两个分支均须向 inputAndSendPromptBackground 透传 skipPostWait
+        # 4) P1-1: both dispatch branches must pass skipPostWait through to inputAndSendPromptBackground
         disp_start = src.index('if cmd == "dispatch" {')
         disp_end = src.index("func toolConfirmationName(", disp_start)
         disp_block = src[disp_start:disp_end]
@@ -4507,7 +4521,7 @@ function run(argv) {
         for ln in send_lines:
             self.assertIn("skipPostWait: skipPostWait", ln, send_lines)
 
-        # 5) P1-5: dump 使用 ensureMainWindowDetailed；conv-status 附带 screen_locked/display_asleep 诊断
+        # 5) P1-5: dump uses ensureMainWindowDetailed; conv-status carries screen_locked/display_asleep diagnostics
         dump_start = src.index('if cmd == "dump" {')
         dump_block = src[dump_start:dump_start + 900]
         self.assertIn("ensureMainWindowDetailed(axApp, app: app)", dump_block)
@@ -4516,6 +4530,153 @@ function run(argv) {
         cs_block = src[cs_start:cs_end]
         self.assertIn("screen_locked: failure.snapshot.screenLocked", cs_block)
         self.assertIn("display_asleep: failure.snapshot.displayAsleep", cs_block)
+
+    def test_functional_chinese_literals_are_kept(self):
+        """Guard: Chinese matched against the Gemini UI or Gemini output must stay verbatim.
+
+        These strings are data, not text. Translating them would break matching
+        against a Chinese-language Gemini UI or a Chinese result.md.
+        """
+        helper_src = HELPER_SRC.read_text(encoding="utf-8")
+        keep_literals = (
+            "取消", "分配任务", "接下来做什么", "问问", "文件夹", "移除此选择", "移除", "选择",
+            "切换到对话", "需要注意", "进行中", "正在", "发起新对话", "切换到任务", "选择模型",
+            "下一个模型", "允许", "tab_stop_继续", "继续", "继续，", "继续,", "无法完成备份",
+            "备份上限", "备份失败", "不备份继续", "重命名", "tab_stop_确认", "tab_stop_允许",
+            "更多", "选项", "菜单", "tab_stop_取消",
+        )
+        for literal in keep_literals:
+            self.assertIn(literal, helper_src, f"functional literal missing from ax_helper.swift: {literal}")
+
+        cli_lines = CLI_BIN.read_text(encoding="utf-8").splitlines()
+
+        def line_with(*needles):
+            return next((ln for ln in cli_lines if all(n in ln for n in needles)), None)
+
+        status_re = line_with("re.match(r", "状态", "blocked")
+        self.assertIsNotNone(status_re, "status regex not found")
+        for alt in ("状态", "完成", "部分完成", "停下", "关卡", "没做成"):
+            self.assertIn(alt, status_re, status_re)
+
+        accept_re = line_with("re.search(r", "怎么算过", "验收")
+        self.assertIsNotNone(accept_re, "acceptance-heading regex not found")
+        for alt in ("怎么算过", "验收标准", "验收"):
+            self.assertIn(alt, accept_re, accept_re)
+
+        criteria_re = line_with("re.search(r", "单测", "pytest")
+        self.assertIsNotNone(criteria_re, "acceptance-criteria regex not found")
+        for alt in ("测试", "单测", "pytest", "通过"):
+            self.assertIn(alt, criteria_re, criteria_re)
+
+        verify_re = line_with("re.search(r", "验证", "要我接手")
+        self.assertIsNotNone(verify_re, "verification-section regex not found")
+        for alt in ("验证", "没做完", "要我接手"):
+            self.assertIn(alt, verify_re, verify_re)
+
+        statusline_re = line_with("re.match(r", "状态", "first_idx")
+        self.assertIsNotNone(statusline_re, "status-line regex not found")
+        self.assertIn("状态", statusline_re, statusline_re)
+
+    def test_no_unexpected_cjk_in_code_files(self):
+        """Completeness: the code files carry no CJK outside the functional allowlist.
+
+        The allowlist is the union of the KEEP-LIST A UI literals, the KEEP-LIST B
+        parser alternatives, the model-tier markers, the AGENTS-snippet marker, and
+        the Chinese test fixtures. Any new Chinese literal fails this check.
+        """
+        allowlist = {
+            "下一个模型", "不允许", "不备份继续", "使用", "依然没写五段", "保存",
+            "停下", "允许", "全部通过", "关卡", "分配任务", "切换到任务",
+            "切换到对话", "删除", "单测", "发起新对话", "取消", "吗",
+            "备份上限", "备份失败", "复杂架构方案", "完成", "已完成", "当子代理",
+            "怎么算过", "打开应用", "拒绝", "接下来做什么", "改动", "文件夹", "任务", "任务书",
+            "新增", "方案", "无", "无法完成备份", "更多", "正在",
+            "正文内容", "没做完", "没做成", "测试", "测试任务", "状态",
+            "生成", "确定", "确认", "移除", "移除此选择", "结果",
+            "继续", "菜单", "要我接手", "要运行", "跑", "进行中",
+            "选择", "选择模型", "选项", "通过", "部分完成", "重",
+            "重命名", "键盘快捷键为", "问问", "随便写一句没有五段", "需要注意", "验收",
+            "验收标准", "验证",
+        }
+        cjk_run = re.compile(r"[\u4e00-\u9fff]+")
+        offenders = []
+        for name in (
+            "gemini-app-run", "test_gemini_app_run.py", "ax_helper.swift", "colab_mcp_bridge.py",
+            "setup-colab.sh", "scripts/doctor.sh", "install.sh", "scripts/setup-agent.sh",
+            "setup-mcp.sh", "mcp_server.py", "uninstall.sh", "run_status.py",
+            "test_mcp_server.py", "test_colab_mcp_bridge.py",
+        ):
+            text = (WORK_DIR / name).read_text(encoding="utf-8")
+            for run in cjk_run.findall(text):
+                if run not in allowlist:
+                    offenders.append(f"{name}: {run}")
+        self.assertEqual(offenders, [], "unexpected CJK outside the allowlist: " + ", ".join(offenders))
+
+    def test_prompt_contains_ax_identity_markers(self):
+        """Contract: the prompt builders emit the AX identity markers ax_helper looks for."""
+        helper_src = HELPER_SRC.read_text(encoding="utf-8")
+        start = helper_src.index("func conversationMatchesMountDir")
+        block = helper_src[start:start + 900]
+        markers = re.findall(r'joined\.contains\("([^"]+)"\)', block)
+        # The echoed prompt-text markers; the path/id markers are structural.
+        prompt_markers = [m for m in markers if not m.startswith((".", "["))]
+        self.assertTrue(prompt_markers, "no echoed prompt markers found in conversationMatchesMountDir")
+
+        loader = importlib.machinery.SourceFileLoader("gemini_app_run_markers", str(CLI_BIN))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        prompt = mod.build_prompt(self.child_a, str(self.parent_a), "task-1")
+        followup = mod.build_followup_prompt(self.child_a, str(self.parent_a), "task-1")
+        for marker in prompt_markers:
+            self.assertIn(marker, prompt, f"build_prompt is missing the ax_helper marker {marker!r}")
+            self.assertIn(marker, followup, f"build_followup_prompt is missing the ax_helper marker {marker!r}")
+
+    def test_quality_gate_accepts_english_and_chinese_results(self):
+        """The quality gate accepts an English result.md and still accepts a Chinese one."""
+        loader = importlib.machinery.SourceFileLoader("gemini_app_run_quality", str(CLI_BIN))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        project = self.root / "quality_proj"
+        project.mkdir()
+        (project / "report.txt").write_text("x", encoding="utf-8")
+
+        english_brief = self.root / "brief_en.md"
+        english_brief.write_text(
+            "# Task\n\n## Acceptance criteria\n- create `report.txt`\n- run pytest and it passes\n",
+            encoding="utf-8",
+        )
+        english_result = self.root / "result_en.md"
+        english_result.write_text(
+            "Status: ok\n"
+            "## Result\ndone\n"
+            "## Changes\nadded report.txt\n"
+            "## Verification\npytest 10 passed\n"
+            "## Unfinished\nnone\n"
+            "## Handover\nnone\n",
+            encoding="utf-8",
+        )
+        ok, issues = mod.check_result_quality(english_result, english_brief, project)
+        self.assertTrue(ok, issues)
+
+        chinese_brief = self.root / "brief_zh.md"
+        chinese_brief.write_text(
+            "# 测试任务\n\n## 怎么算过\n- 生成 `report.txt`\n- 跑 pytest 全部通过\n",
+            encoding="utf-8",
+        )
+        chinese_result = self.root / "result_zh.md"
+        chinese_result.write_text(
+            "状态: ok\n"
+            "## 结果\n已完成\n"
+            "## 改动\n新增 report.txt\n"
+            "## 验证\npytest 10 passed\n"
+            "## 没做完\n无\n"
+            "## 要我接手\n无\n",
+            encoding="utf-8",
+        )
+        ok2, issues2 = mod.check_result_quality(chinese_result, chinese_brief, project)
+        self.assertTrue(ok2, issues2)
 
 
 if __name__ == "__main__":

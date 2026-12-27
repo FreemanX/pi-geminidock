@@ -13,12 +13,12 @@ import IOKit.pwr_mgt
 // 14: failed to input prompt or submit
 // 2: invalid CLI arguments
 
-let kGeminiBundleID = "com.google.GeminiMacOS" // 依据: /Applications/Gemini.app/Contents/Info.plist CFBundleIdentifier; 实测: v1.153.4.1690 一致
-let kGeminiAppPath = "/Applications/Gemini.app" // 依据: 本机安装路径; 实测: 存在且可执行
-let kDefaultPlistRelPath = "Library/Preferences/com.google.GeminiMacOS.plist" // 依据: Gemini.app UserDefaults 域 com.google.GeminiMacOS; 实测: 按账号别名存 <user_alias>_connected_folders_bookmarks
-let kDefaultAccountConfigRelPath = "Library/Application Support/com.google.GeminiMacOS/account_config" // 依据: Gemini.app argo.auth.AccountManagerConfig protobuf; 实测: field 4 为 active_user_alias（如 user1/user2/user3）
-let kConnectedFoldersPlistKeySuffix = "_connected_folders_bookmarks" // 依据: 实测多账号 plist 确认按账号别名分键存储 (<user_alias>_connected_folders_bookmarks)
-let kRecommendedRoots: [String] = { // 依据: 默认推荐父目录，可用 GEMINI_APP_RUN_PARENT_ROOTS 覆盖
+let kGeminiBundleID = "com.google.GeminiMacOS" // Basis: /Applications/Gemini.app/Contents/Info.plist CFBundleIdentifier; verified against v1.153.4.1690
+let kGeminiAppPath = "/Applications/Gemini.app" // Basis: local install path; verified: exists and is executable
+let kDefaultPlistRelPath = "Library/Preferences/com.google.GeminiMacOS.plist" // Basis: Gemini.app UserDefaults domain com.google.GeminiMacOS; verified: stored per account alias as <user_alias>_connected_folders_bookmarks
+let kDefaultAccountConfigRelPath = "Library/Application Support/com.google.GeminiMacOS/account_config" // Basis: Gemini.app argo.auth.AccountManagerConfig protobuf; verified: field 4 is active_user_alias (e.g. user1/user2/user3)
+let kConnectedFoldersPlistKeySuffix = "_connected_folders_bookmarks" // Basis: multi-account plists confirmed stored under per-alias keys (<user_alias>_connected_folders_bookmarks)
+let kRecommendedRoots: [String] = { // Basis: default recommended parent directories; override with GEMINI_APP_RUN_PARENT_ROOTS
     if let raw = ProcessInfo.processInfo.environment["GEMINI_APP_RUN_PARENT_ROOTS"], !raw.isEmpty {
         let parts = raw.split { $0 == ":" || $0 == "," }.map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !parts.isEmpty { return parts }
@@ -27,39 +27,39 @@ let kRecommendedRoots: [String] = { // 依据: 默认推荐父目录，可用 GE
         NSHomeDirectory() + "/work",
         NSHomeDirectory() + "/Projects",
     ]
-}() // 默认推荐父目录，可用 GEMINI_APP_RUN_PARENT_ROOTS 覆盖
+}() // default recommended parent directories; override with GEMINI_APP_RUN_PARENT_ROOTS
 
-let kDefaultMaxAXDepth = 25 // 依据: 继承原 ax_helper.swift 对 Gemini v1.153 AX 树深度预留; 实测: 目标控件均在 depth<=18 命中; 未验证: 大版本 UI 改版后是否需调大
-let kDefaultPollIntervalMs: UInt32 = 80 // 依据: 兼顾 AX IPC 开销与响应速度; 实测: 正常负载下每轮查询 <30ms; 未验证: 15 槽并发高负载下是否需微调
-let kMenuPollIntervalMs: UInt32 = 25 // 依据: 仅在显式 prepare-pool / --allow-folder-menu 建槽时轮询 AXMenu; 实测: 20-30ms 轮询可快速点选关闭; 未验证: 满载时最优间隔
-let kFolderMenuPressTimeoutSec: Float = 4.0 // 依据: ConnectedFolderNSMenu 走同步 NSMenu.popUp 会阻塞 AXPress 返回,仅限显式建槽路径使用; 实测: 点选后 0.34-0.61s 返回; 未验证: 目录 >50 个时耗时
-let kFolderMenuAppearTimeoutSec: Double = 2.5 // 依据: 显式建槽路径等待 AXMenu 出现上限; 实测: 0.16-0.33s 出现; 未验证: 极高负载首次弹窗上限
-let kMenuCloseWaitSec: Double = 3.0 // 依据: 显式建槽路径点选或取消菜单后等待异步 AXPress 收尾; 实测: 0.16-0.27s 返回; 未验证: 异常卡死场景
-let kMainWindowMinHeight: CGFloat = 200 // 依据: 过滤迷你对话/工具浮层窗口; 实测: 主窗口高度 882-893px; 未验证: 极小缩放窗口
-let kAppLaunchTimeoutSec: Double = 15.0 // 依据: 冷启动 Gemini.app 预留; 实测: 已运行时 0s; 未验证: 冷机首次启动耗时
-let kWindowAppearTimeoutSec: Double = 5.0 // 依据: 无主窗口时后台重建主窗口等待上限; 实测: 已有窗口 0s; 未验证: 关窗重建极限耗时
-let kModeSwitchTimeoutSec: Double = 4.0 // 依据: 新建对话与切任务模式等待 AX 树刷新; 实测: 0.25-0.35s 完成; 未验证: 慢网/高负载上限
-let kSendEnableTimeoutSec: Double = 3.0 // 依据: AXValue 写入后等待 send_button 启用; 实测: 0.2-0.3s 启用; 未验证: 超长提示词场景
-let kSubmitVerifyHalfTimeoutSec: Double = 2.5 // 依据: 首次按发送后确认已提交,超时后台重试一次(总 5s); 实测: 0.5-0.8s 出现 stop_button 且输入框清空; 未验证: 网络抖动场景
-let kBackupPromptPostDispatchWaitSec: Double = 1.5 // 依据: 派发后短窗检测立即弹出的备份上限提示卡片,同时不拖慢并发派发锁; 实测: 晚弹卡片由轮询阶段 dismiss-backup-prompt 兜底; 未验证: 不同体量目录首次弹窗延迟分布
-let kSkipPostWaitSettleUs: UInt32 = 150_000 // 依据: 12-11 并发锁优化，--skip-post-wait 模式下点击发送后仅等待 150ms 让 SwiftUI 接收点击即放锁，其余等生成开始与晚弹备份卡片移到锁外轮询阶段处理
-let kSkipPostWaitQuickVerifySec: Double = 0.3 // 依据: 12-11 并发锁优化，--skip-post-wait 模式下锁内快速确认窗口上限 0.3s，不阻塞后续高优状态查询与停对话
-let kBackupPromptDismissWaitSec: Double = 2.0 // 依据: 后台 AXPress「继续」后等待备份上限卡片消失确认; 实测: AXPress 后 SwiftUI 卡片 0.2-0.5s 移除; 未验证: 高负载极限刷新耗时
-let kMaxReuseScanCandidates = 15 // 依据: 侧边栏复用扫描候选上限,平衡冷启动发现成功率与派发耗时; 实测: 15 条以内扫描 <2s; 未验证: 超长历史列表场景
-let kSidebarToggleTimeoutSec: Double = 1.5 // 依据: 侧边栏折叠时后台按 sidebar_toggle 等待会话列表出现; 实测: 0.2-0.4s 展开; 未验证: 高负载极限耗时
-let kConvSwitchTimeoutSec: Double = 1.5 // 依据: 侧边栏 AXPress 切换会话后等待输入区与挂载标签就绪; 实测: 0.25-0.5s 渲染完成; 未验证: 长对话渲染上限
-let kSidebarScrollParentMaxHops = 12 // 依据: 从 sidebar.conversation 按钮沿 AXParent 向上找侧栏 AXScrollArea 的最大层数; 未验证: 大版本嵌套加深时需调大
-let kSidebarScrollStep: Double = 0.08 // 依据: 侧栏懒加载每屏约 20 条,按 0.08 步进约 13 步覆盖全表且相邻屏有重叠不漏项; 未验证: 超过 300 条会话时需调小步长
-let kSidebarMaxScrollSteps = 25 // 依据: 侧栏滚动查找最大步数上限,防止异常滚动条死循环并控制单次查询耗时在 4s 内; 未验证: 超长历史列表场景
-let kSidebarScrollSettleUs: UInt32 = 150_000 // 依据: 调整 AXVerticalScrollBar 后等待 SwiftUI 懒加载列表渲染新行的时间(150ms); 未验证: 高负载下是否需加长
-let kSidebarScrollRestoreUs: UInt32 = 100_000 // 依据: 还原侧栏滚动位置后等待 AXValue 稳定再读回确认的时间(100ms); 未验证: 高负载下是否需加长
-let kRenameMenuAppearTimeoutSec: Double = 2.0 // 依据: 侧栏会话打开菜单等待 AXMenu 出现上限，避免无菜单时拖慢派发
-let kRenameFieldAppearTimeoutSec: Double = 4.5 // 依据: 点击重命名菜单项后等待标题输入框(AXTextField)出现上限，兼容刚派发消息渲染高峰
-let kRenameConfirmWaitSec: Double = 1.5 // 依据: 提交新标题后等待输入框收起与侧栏标题刷新上限
-let kRenameMenuScanDepth = 16 // 依据: 扫描主窗口与侧栏内 AXMenu 的深度上限，与 listSidebarConversations 一致
-let kRenameMenuItemDepth = 8 // 依据: AXMenu 内部扫描 AXMenuItem 的深度上限，与 withBackgroundFolderMenu 一致
-let kRenameParentMaxHops = 3 // 依据: 从 sidebar.conversation 按钮沿 AXParent 向上找行容器与更多按钮的最大层数
-let kRenamePollIntervalMs: UInt32 = 40 // 依据: 侧栏重命名菜单与输入框轮询间隔 40ms，兼顾响应速度与 AX IPC 开销
+let kDefaultMaxAXDepth = 25 // Basis: inherited from the original ax_helper.swift reservation for the Gemini v1.153 AX tree depth; verified: target controls all hit at depth<=18; unverified: whether a major UI revision needs a larger value
+let kDefaultPollIntervalMs: UInt32 = 80 // Basis: balances AX IPC cost and response speed; verified: each query round <30ms under normal load; unverified: whether 15 concurrent slots need a tweak
+let kMenuPollIntervalMs: UInt32 = 25 // Basis: polls AXMenu only while explicitly building slots via prepare-pool / --allow-folder-menu; verified: 20-30ms polling selects and closes quickly; unverified: optimal interval at full load
+let kFolderMenuPressTimeoutSec: Float = 4.0 // Basis: ConnectedFolderNSMenu uses a synchronous NSMenu.popUp that blocks AXPress from returning, so this is limited to the explicit slot-building path; verified: 0.34-0.61s to return after selection; unverified: time with more than 50 directories
+let kFolderMenuAppearTimeoutSec: Double = 2.5 // Basis: upper bound for waiting for AXMenu to appear on the explicit slot-building path; verified: appears in 0.16-0.33s; unverified: first-popup bound under extreme load
+let kMenuCloseWaitSec: Double = 3.0 // Basis: wait for the async AXPress to settle after selecting or cancelling the menu on the explicit slot-building path; verified: returns in 0.16-0.27s; unverified: abnormal hang cases
+let kMainWindowMinHeight: CGFloat = 200 // Basis: filters out mini-conversation/tool overlay windows; verified: main window height 882-893px; unverified: very small scaled windows
+let kAppLaunchTimeoutSec: Double = 15.0 // Basis: allowance for cold-starting Gemini.app; verified: 0s when already running; unverified: first cold start time
+let kWindowAppearTimeoutSec: Double = 5.0 // Basis: upper bound for waiting for the background to rebuild the main window when there is none; verified: 0s when a window exists; unverified: worst-case rebuild time after closing
+let kModeSwitchTimeoutSec: Double = 4.0 // Basis: waits for the AX tree to refresh after starting a new chat and switching task mode; verified: completes in 0.25-0.35s; unverified: bound on slow networks/high load
+let kSendEnableTimeoutSec: Double = 3.0 // Basis: waits for send_button to enable after writing AXValue; verified: enables in 0.2-0.3s; unverified: very long prompt cases
+let kSubmitVerifyHalfTimeoutSec: Double = 2.5 // Basis: confirms submission after the first send; retries once in the background on timeout (5s total); verified: stop_button appears and the input clears in 0.5-0.8s; unverified: network jitter cases
+let kBackupPromptPostDispatchWaitSec: Double = 1.5 // Basis: after dispatch, a short window detects an immediately shown backup-limit prompt card without slowing the concurrent dispatch lock; verified: late cards are caught by the dismiss-backup-prompt polling phase; unverified: first-popup delay distribution for directories of different sizes
+let kSkipPostWaitSettleUs: UInt32 = 150_000 // Basis: 12-11 concurrency-lock optimization; under --skip-post-wait it waits only 150ms after clicking send so SwiftUI receives the click and releases the lock; the rest is handled outside the lock by the generation-start and late-backup-card polling phases
+let kSkipPostWaitQuickVerifySec: Double = 0.3 // Basis: 12-11 concurrency-lock optimization; under --skip-post-wait the in-lock quick-confirm window is at most 0.3s and does not block later high-priority status queries or conversation stops
+let kBackupPromptDismissWaitSec: Double = 2.0 // Basis: waits for the backup-limit card to disappear after the background AXPress on Continue; verified: the SwiftUI card is removed 0.2-0.5s after AXPress; unverified: worst-case refresh time under high load
+let kMaxReuseScanCandidates = 15 // Basis: upper bound on sidebar reuse-scan candidates, balancing cold-start discovery success and dispatch time; verified: scanning up to 15 entries <2s; unverified: very long history lists
+let kSidebarToggleTimeoutSec: Double = 1.5 // Basis: while the sidebar is collapsed, waits in the background for the conversation list to appear after pressing sidebar_toggle; verified: expands in 0.2-0.4s; unverified: worst-case time under high load
+let kConvSwitchTimeoutSec: Double = 1.5 // Basis: waits for the input area and mount chip to be ready after switching conversations via a sidebar AXPress; verified: renders in 0.25-0.5s; unverified: bound for long conversations
+let kSidebarScrollParentMaxHops = 12 // Basis: maximum number of AXParent hops from the sidebar.conversation button up to the sidebar AXScrollArea; unverified: may need a larger value when a major version nests deeper
+let kSidebarScrollStep: Double = 0.08 // Basis: the sidebar lazily loads about 20 rows per screen; a 0.08 step covers the whole list in about 13 steps with overlap so no item is missed; unverified: may need a smaller step beyond 300 conversations
+let kSidebarMaxScrollSteps = 25 // Basis: maximum scroll steps when searching the sidebar, to prevent an abnormal scrollbar from looping forever and to keep one query under 4s; unverified: very long history lists
+let kSidebarScrollSettleUs: UInt32 = 150_000 // Basis: time to wait after adjusting AXVerticalScrollBar for the SwiftUI lazy list to render new rows (150ms); unverified: whether high load needs longer
+let kSidebarScrollRestoreUs: UInt32 = 100_000 // Basis: time to wait after restoring the sidebar scroll position for AXValue to stabilize before reading it back (100ms); unverified: whether high load needs longer
+let kRenameMenuAppearTimeoutSec: Double = 2.0 // Basis: upper bound for waiting for AXMenu to appear when opening a sidebar conversation menu, so dispatch is not slowed when there is no menu
+let kRenameFieldAppearTimeoutSec: Double = 4.5 // Basis: upper bound for waiting for the title text field (AXTextField) after clicking the Rename menu item, tolerating a render peak right after dispatch
+let kRenameConfirmWaitSec: Double = 1.5 // Basis: upper bound for waiting for the input field to collapse and the sidebar title to refresh after submitting a new title
+let kRenameMenuScanDepth = 16 // Basis: depth bound for scanning AXMenu in the main window and sidebar, matching listSidebarConversations
+let kRenameMenuItemDepth = 8 // Basis: depth bound for scanning AXMenuItem inside AXMenu, matching withBackgroundFolderMenu
+let kRenameParentMaxHops = 3 // Basis: maximum AXParent hops from the sidebar.conversation button up to the row container and the more button
+let kRenamePollIntervalMs: UInt32 = 40 // Basis: 40ms polling interval for the sidebar rename menu and text field, balancing response speed and AX IPC cost
 
 struct JSONResult: Codable {
     var ok: Bool
@@ -100,7 +100,7 @@ struct JSONResult: Codable {
     var press_fallback_selected: Bool?
     var stopped: Bool?
     var tool_allowed: String?
-    // sheet_dismiss_matched: self-test-dismiss-button 的输出字段，表示该按钮是否可按以关闭弹窗。
+    // sheet_dismiss_matched: output field of self-test-dismiss-button, whether the button can be pressed to close the sheet.
     var sheet_dismiss_matched: Bool?
     var renamed: Bool?
     var conv_title: String?
@@ -181,7 +181,7 @@ func accountConfigPath() -> String? {
     }
     if let customPlist = ProcessInfo.processInfo.environment["GEMINI_APP_RUN_PLIST"],
        !customPlist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        // 测试或自定义 plist 未显式指定 GEMINI_APP_RUN_ACCOUNT_CONFIG 时，不读取宿主机真实 account_config，避免跨环境串扰
+        // When a test or custom plist does not explicitly set GEMINI_APP_RUN_ACCOUNT_CONFIG, do not read the host's real account_config, to avoid cross-environment interference
         return nil
     }
     return NSHomeDirectory() + "/" + kDefaultAccountConfigRelPath
@@ -208,7 +208,7 @@ func readProtobufVarint(_ bytes: [UInt8], offset: inout Int) -> UInt64? {
     return nil
 }
 
-/// 解析 Gemini.app `account_config`（protobuf `argo.auth.AccountManagerConfig`）中的 field 4 (`active_user_alias`)。
+/// Parse field 4 (`active_user_alias`) in Gemini.app's `account_config` (protobuf `argo.auth.AccountManagerConfig`).
 func parseActiveUserAliasFromAccountConfigData(_ data: Data) -> String? {
     let bytes = [UInt8](data)
     var offset = 0
@@ -295,8 +295,8 @@ func readAuthorizedConnectedFolders(activeUserAlias: String? = resolveActiveUser
 
     for bms in connectedFolderBookmarkDicts(in: dict, activeUserAlias: activeUserAlias) {
         for (_, data) in bms {
-            // 优先通过 resourceValues 读取书签路径，避免在 macOS 27.3 下每次调用
-            // URL(resolvingBookmarkData:) 消费 Gemini.app 应用沙盒扩展向 stderr 打印 sandbox_extension_consume failed: 22。
+            // Prefer reading the bookmark path via resourceValues, to avoid on macOS 27.3 each call
+            // URL(resolvingBookmarkData:) consuming the Gemini.app app-sandbox extension printing sandbox_extension_consume failed: 22 to stderr.
             if let vals = URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data),
                let rawPath = vals.path, !rawPath.isEmpty {
                 let p = canonicalPath(rawPath)
@@ -454,15 +454,15 @@ func getGeminiApp() -> NSRunningApplication? {
 }
 
 func ensureGeminiRunning() -> NSRunningApplication? {
-    // 绝不恢复隐藏或激活窗口：实测隐藏/最小化状态下 AX 树和全部后台复用派发均可用。
+    // Never restore or activate the window: verified that the AX tree and all background reuse dispatch work while hidden/minimized.
     if let app = getGeminiApp() {
         return app
     }
     guard FileManager.default.fileExists(atPath: kGeminiAppPath) else { return nil }
-    // -g 后台启动不激活，-j 隐藏启动不弹出窗口
+    // -g starts in the background without activating; -j starts hidden without showing a window
     _ = runProcess("/usr/bin/open", ["-g", "-j", "-a", kGeminiAppPath])
     _ = waitUntil(timeoutSec: kAppLaunchTimeoutSec, intervalMs: 250) { getGeminiApp() != nil }
-    usleep(800_000) // 依据: 冷启动后等待 AX 树初始化; 未验证: 极慢冷启是否需更久
+    usleep(800_000) // Basis: wait for the AX tree to initialize after a cold start; unverified: whether a very slow cold start needs longer
     return getGeminiApp()
 }
 
@@ -486,14 +486,14 @@ func getOpenPanel(_ axApp: AXUIElement) -> AXUIElement? {
     return windows.first { axString($0, "AXIdentifier") == "open-panel" }
 }
 
-let kGracePasswordSafetyMarginSec: Double = 5.0 // 依据: 宽限期安全裕量 5s，涵盖立即锁屏(⌘⌃Q)、“需要密码=立即”及宽限期临界到期
-let kWakeCaffeinateDurationSec: Int = 8 // 依据: 覆盖 6s 唤醒轮询窗口且自动退出，不阻止后续系统自动熄屏
-let kWakePollTimeoutSec: Double = 6.0 // 依据: 兼容双屏/外接显示器从息屏握手恢复并重新暴露 AX 窗口的过渡耗时
-let kWakeFallbackStopSaverDelaySec: Double = 0.6 // 依据: 唤醒 0.6s 后仍处于免密锁盾态则兜底调用 SACScreenSaverStopNow
-let kWakeStopSaverRetryIntervalSec: Double = 0.8 // 依据: 屏幕点亮后若免密屏保护盾尚未解除，按 0.8s 节流重试 SACScreenSaverStopNow，避免黑屏首帧失效后干等超时
-let kWakeMaxStopSaverAttempts: Int = 3 // 依据: 单次安全唤醒最多尝试 3 次 SACScreenSaverStopNow，避免高频重复调用私有框架接口
-let kWakePollIntervalMs: UInt32 = 150 // 依据: 唤醒过渡期每 150ms 采样一次，兼顾响应速度与系统查询开销
-let kWakeTransientIndeterminateMaxSec: Double = 1.2 // 依据: 唤醒解盾过渡期允许瞬态 nil 最多防抖 1.2s，超时仍无法确认宽限状态则严格按 fail-safe 中止
+let kGracePasswordSafetyMarginSec: Double = 5.0 // Basis: 5s safety margin for the grace period, covering immediate lock (Cmd+Ctrl+Q), "require password = immediately", and a grace period about to expire
+let kWakeCaffeinateDurationSec: Int = 8 // Basis: covers the 6s wake polling window and exits automatically, without blocking later system display sleep
+let kWakePollTimeoutSec: Double = 6.0 // Basis: tolerates the transition time for dual/external displays to recover from display sleep and re-expose the AX window
+let kWakeFallbackStopSaverDelaySec: Double = 0.6 // Basis: if still in the password-free lock shield 0.6s after waking, fall back to SACScreenSaverStopNow
+let kWakeStopSaverRetryIntervalSec: Double = 0.8 // Basis: after the screen lights up, if the password-free screen shield is not lifted, retry SACScreenSaverStopNow throttled at 0.8s, to avoid waiting out the timeout after the first black frame fails
+let kWakeMaxStopSaverAttempts: Int = 3 // Basis: at most 3 SACScreenSaverStopNow attempts per safe wake, to avoid hammering the private framework API
+let kWakePollIntervalMs: UInt32 = 150 // Basis: sample every 150ms during the wake transition, balancing response speed and system query cost
+let kWakeTransientIndeterminateMaxSec: Double = 1.2 // Basis: during the wake/unshield transition allow transient nil for up to 1.2s of debounce; if the grace state is still unconfirmed at timeout, abort strictly fail-safe
 
 struct ScreenLockSleepSnapshot {
     let screenLocked: Bool
@@ -504,42 +504,42 @@ struct ScreenLockSleepSnapshot {
     let screenSaverRunning: Bool
     let timestamp: Double
 
-    /// 返回免密宽限期剩余秒数（仅在锁屏态且存在有效正时间戳时有值）。
+    /// Return the remaining seconds in the password-free grace period (only when locked with a valid positive timestamp).
     var graceRemainingSec: Int? {
         guard screenLocked, let lockedTime = screenLockedTime, lockedTime > 0 else { return nil }
         return max(0, Int(floor(lockedTime - timestamp)))
     }
 
-    /// 明确的真密码锁屏信号（不含瞬态 nil 缺失）：命中任一项即确认需要密码解锁，须零延迟拦截或中止唤醒。
+    /// Definite real-password lock signals (excluding transient nil): any hit confirms a password is required and must be intercepted or abort the wake with zero delay.
     var definitivePasswordLockDetail: String? {
         guard screenLocked else { return nil }
         if lockUIShowing == true {
-            return "锁屏密码界面已显示"
+            return "lock password UI is showing"
         }
         if let state = keybagLockState, !(state == 0 || state == 2 || state == 3) {
-            return "Keybag 处于需密码状态"
+            return "Keybag requires a password"
         }
         if let lockedTime = screenLockedTime {
             if lockedTime <= 0 {
-                return "宽限时间无效"
+                return "grace time is invalid"
             }
             if timestamp + kGracePasswordSafetyMarginSec >= lockedTime {
-                return "宽限期已到期或为立即锁屏"
+                return "grace period expired or locks immediately"
             }
         }
         return nil
     }
 
-    /// 锁屏态下关键诊断信号缺失（解盾过渡期瞬态 nil 或私有框架查询失败）。
+    /// A key diagnostic signal is missing while locked (transient nil during the unshield transition, or a private-framework query failure).
     var indeterminateDetail: String? {
         guard screenLocked else { return nil }
-        if lockUIShowing == nil { return "无法读取锁屏界面状态" }
-        if keybagLockState == nil { return "无法读取 Keybag 状态" }
-        if screenLockedTime == nil { return "宽限时间缺失" }
+        if lockUIShowing == nil { return "cannot read lock UI state" }
+        if keybagLockState == nil { return "cannot read Keybag state" }
+        if screenLockedTime == nil { return "grace time is missing" }
         return nil
     }
 
-    /// 严格 fail-safe 判定是否需要密码解锁：明确真锁屏或任何关键信号缺失一律返回 true，宁可不唤醒也不误亮屏。
+    /// Strict fail-safe check for whether a password is required: a definite real lock or any missing key signal returns true, so it never wakes the screen by mistake.
     var isPasswordRequiredFailSafe: Bool {
         guard screenLocked else { return false }
         return definitivePasswordLockDetail != nil || indeterminateDetail != nil
@@ -614,7 +614,7 @@ private enum LockStateBridge {
         return unsafeBitCast(sym, to: SACScreenSaverStopNowFn.self)
     }()
 
-    // Darwin 的 RTLD_DEFAULT 在 C 头中定义为 (void *)-2，Swift 下通过 UnsafeMutableRawPointer 构造避免模块宏差异。
+    // Darwin's RTLD_DEFAULT is defined as (void *)-2 in the C headers; Swift builds it via UnsafeMutableRawPointer to avoid module macro differences.
     static let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
     static let notifyRegisterCheck: NotifyRegisterCheckFn? = {
         guard let sym = dlsym(rtldDefault, "notify_register_check") else { return nil }
@@ -630,7 +630,7 @@ private enum LockStateBridge {
     }()
 }
 
-/// 读取 CGSSessionScreenLockedTime（Unix 秒时间戳，兼容 Double/Int/NSNumber）；缺失返回 nil。
+/// Read CGSSessionScreenLockedTime (Unix seconds, accepting Double/Int/NSNumber); return nil when missing.
 func getScreenLockedTime() -> Double? {
     guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any],
           let raw = dict["CGSSessionScreenLockedTime"] else {
@@ -642,24 +642,24 @@ func getScreenLockedTime() -> Double? {
     return nil
 }
 
-/// 返回免密宽限期剩余秒数（仅在锁屏态且存在时间戳时有值）。
+/// Return the remaining seconds in the password-free grace period (only when locked with a timestamp).
 func getGraceRemainingSec() -> Int? {
     return readScreenLockSleepSnapshot().graceRemainingSec
 }
 
-/// 查询屏保是否正在运行（login.framework 符号缺失时返回 false）。
+/// Query whether the screen saver is running (returns false when the login.framework symbol is missing).
 func isScreenSaverRunning() -> Bool {
     guard let fn = LockStateBridge.sacScreenSaverIsRunning else { return false }
     return fn() != 0
 }
 
-/// 查询 macOS Keybag 锁状态：0=Unlocked，1=Locked（需密码），2=Locking（免密宽限期），3=Disabled（免密）；符号缺失返回 nil。
+/// Query the macOS Keybag lock state: 0=Unlocked, 1=Locked (password required), 2=Locking (password-free grace period), 3=Disabled (password-free); return nil when the symbol is missing.
 func getKeybagLockState() -> Int32? {
     guard let fn = LockStateBridge.mkbGetDeviceLockState else { return nil }
     return fn(nil)
 }
 
-/// 查询系统是否正在显示锁屏密码界面（Darwin notify 状态非 0 视为正在显示；符号缺失或查询失败返回 nil，调用方按 fail-safe 处理）。
+/// Query whether the system is showing the lock password UI (a non-zero Darwin notify state means showing; a missing symbol or failed query returns nil and the caller handles it fail-safe).
 func isScreenLockUIShowing() -> Bool? {
     guard let registerCheck = LockStateBridge.notifyRegisterCheck,
           let getState = LockStateBridge.notifyGetState,
@@ -677,7 +677,7 @@ func isScreenLockUIShowing() -> Bool? {
     return state != 0
 }
 
-/// 原子读取一次锁屏/休眠快照：单次调用 CGSessionCopyCurrentDictionary，避免 CGSSessionScreenIsLocked 与 CGSSessionScreenLockedTime 跨调用撕裂。
+/// Read a lock/sleep snapshot atomically: a single CGSessionCopyCurrentDictionary call, to avoid CGSSessionScreenIsLocked and CGSSessionScreenLockedTime tearing across calls.
 func readScreenLockSleepSnapshot(now: Double = Date().timeIntervalSince1970) -> ScreenLockSleepSnapshot {
     let dict = CGSessionCopyCurrentDictionary() as? [String: Any]
     let locked: Bool = {
@@ -704,12 +704,12 @@ func readScreenLockSleepSnapshot(now: Double = Date().timeIntervalSince1970) -> 
     )
 }
 
-/// 严格 fail-safe 判定是否需要密码解锁：未知/缺失/负值/宽限期已到期或余量 <=5s 一律按需要密码处理，宁可不唤醒也不误亮屏。
+/// Strict fail-safe check for whether a password is required: unknown/missing/negative, an expired grace period, or <=5s left all count as password-required, so it never wakes the screen by mistake.
 func isPasswordRequired() -> Bool {
     return readScreenLockSleepSnapshot().isPasswordRequiredFailSafe
 }
 
-/// 仅在已二次确认非真密码锁屏态后调用 SACScreenSaverStopNow 解除免密屏保护盾。
+/// Call SACScreenSaverStopNow to lift the password-free screen shield only after reconfirming it is not a real password lock.
 func stopScreenSaverIfSafe() {
     let snap = readScreenLockSleepSnapshot()
     guard !snap.isPasswordRequiredFailSafe, let fn = LockStateBridge.sacScreenSaverStopNow else { return }
@@ -721,8 +721,8 @@ private let displaySleepAssertionLock = NSLock()
 private var displaySleepAssertionID: IOPMAssertionID = 0
 private var hasDisplaySleepAssertion = false
 
-/// 幂等创建进程级防显示器空闲息屏断言（PreventUserIdleDisplaySleep），防止长 AX 操作中途再次熄屏。
-/// 仅在已通过 fail-safe 安全校验的路径调用；进程退出时系统自动释放，不影响命令结束后按策略自动息屏。
+/// Idempotently create a process-level PreventUserIdleDisplaySleep assertion to keep a long AX operation from letting the display sleep again.
+/// Call only on paths that passed the fail-safe check; the system releases it on process exit and normal post-command display sleep is unaffected.
 @discardableResult
 func acquireDisplaySleepAssertionIfNeeded() -> Bool {
     displaySleepAssertionLock.lock()
@@ -745,7 +745,7 @@ func acquireDisplaySleepAssertionIfNeeded() -> Bool {
     return false
 }
 
-/// 立即释放当前进程持有的防显示器空闲息屏断言（真密码锁屏/indeterminate 中止及进程退出前调用）。
+/// Immediately release the process's PreventUserIdleDisplaySleep assertion (called before a real-password-lock/indeterminate abort and on process exit).
 func releaseDisplaySleepAssertion() {
     displaySleepAssertionLock.lock()
     defer { displaySleepAssertionLock.unlock() }
@@ -755,7 +755,7 @@ func releaseDisplaySleepAssertion() {
     hasDisplaySleepAssertion = false
 }
 
-/// 异步拉起 caffeinate -u -t <seconds>，重定向标准流避免阻塞调用方读取 stdout 管道或拖慢轮询首帧。
+/// Launch caffeinate -u -t <seconds> asynchronously and redirect its stdio so it does not block the caller reading the stdout pipe or slow the first polling frame.
 private func spawnCaffeinateWake(seconds: Int = kWakeCaffeinateDurationSec) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
@@ -766,12 +766,12 @@ private func spawnCaffeinateWake(seconds: Int = kWakeCaffeinateDurationSec) {
     try? p.run()
 }
 
-/// 纯逻辑安全唤醒状态机：
-/// - 入口严格 fail-safe（任何真锁屏或信号缺失均不触发唤醒与保活）；
-/// - 仅在同时满足 !screenLocked && !displayAsleep 时才允许返回主窗口，防止息屏残留 AX 句柄绕过；
-/// - 轮询中遇明确真密码锁屏信号（lockUIShowing==true / keybag!=0,2,3 / 宽限到期）零延迟中止并回调 onAbort；
-/// - 仅对唤醒解盾过渡期的瞬态 nil 缺失做有界防抖（防抖期绝不调 stopSaver），超时仍按 fail-safe 中止并回调 onAbort；
-/// - 黑屏态不于第 0 微秒耗尽 stopSaver，待亮屏或初始等待后在安全帧按节流间隔最多重试 maxStopSaverAttempts 次。
+/// Pure-logic safe-wake state machine:
+/// - Strict fail-safe entry (any real lock or missing signal never triggers wake or keep-alive);
+/// - Return the main window only when both !screenLocked && !displayAsleep, so a stale AX handle after display sleep cannot bypass it;
+/// - During polling, a definite real-password-lock signal (lockUIShowing==true / keybag!=0,2,3 / grace expired) aborts with zero delay and calls onAbort;
+/// - Only a transient nil during the wake/unshield transition gets bounded debounce (never calls stopSaver during debounce); on timeout it still aborts fail-safe and calls onAbort;
+/// - In the black-screen state it does not exhaust stopSaver at microsecond 0; after the screen lights up or the initial wait, it retries up to maxStopSaverAttempts times at the throttle interval on a safe frame.
 func runSafeWakeLoop<Window>(
     timeoutSec: Double = kWakePollTimeoutSec,
     fallbackStopSaverDelaySec: Double = kWakeFallbackStopSaverDelaySec,
@@ -810,7 +810,7 @@ func runSafeWakeLoop<Window>(
     var stopSaverAttempts = 0
     var lastStopSaverTs: Double? = nil
     var triedFallbackStopSaver = false
-    // 黑屏态不在屏幕尚未点亮的第 0 微秒耗尽 stopSaver；仅当屏幕已亮且处于免密屏保时立即尝试一次。
+    // In the black-screen state do not exhaust stopSaver at microsecond 0 while the screen is still dark; try once immediately only when the screen is on and a password-free screen saver is active.
     if initialSnap.screenLocked && !initialSnap.isPasswordRequiredFailSafe && initialSnap.screenSaverRunning && !initialSnap.displayAsleep {
         stopSaver()
         stopSaverAttempts = 1
@@ -837,7 +837,7 @@ func runSafeWakeLoop<Window>(
                 return .window(mw)
             }
         } else if !snap.screenLocked {
-            // 屏幕未锁但显示器仍处于息屏状态：清零防抖计时并继续等待点亮，绝不凭残留 AX 句柄提前返回。
+            // Screen unlocked but display still asleep: reset the debounce timer and keep waiting for it to light up; never return early on a stale AX handle.
             indeterminateSince = nil
         } else {
             if let definitiveDetail = snap.definitivePasswordLockDetail {
@@ -849,7 +849,7 @@ func runSafeWakeLoop<Window>(
                 ))
             }
             if let indetDetail = snap.indeterminateDetail {
-                // 过渡期瞬态 nil（如 loginwindow 先清除 CGSSessionScreenLockedTime 再翻转 CGSSessionScreenIsLocked）做有界防抖，防抖期绝不调 stopSaver。
+                // A transient nil during the transition (e.g. loginwindow clears CGSSessionScreenLockedTime before flipping CGSSessionScreenIsLocked) gets bounded debounce; never call stopSaver during debounce.
                 if let since = indeterminateSince {
                     if snap.timestamp < since {
                         indeterminateSince = snap.timestamp
@@ -942,8 +942,8 @@ func wakeDisplayAndDismissGraceLockDetailed(_ axApp: AXUIElement) -> WakeLoopOut
         readSnapshot: { readScreenLockSleepSnapshot() },
         getWindow: { getMainWindow(axApp) },
         spawnWake: {
-            // 通过入口 fail-safe 校验后，组合进程级防空闲息屏断言（PreventUserIdleDisplaySleep）与短命 caffeinate -u：
-            // caffeinate -u 负责点亮已灭屏幕，IOPMAssertion 负责覆盖整个长 AX 进程生命周期防止中途二次息屏。
+            // After passing the fail-safe entry check, combine a process-level PreventUserIdleDisplaySleep assertion with a short-lived caffeinate -u:
+            // caffeinate -u lights an already-dark screen, while the IOPMAssertion covers the whole long AX process so it cannot sleep again midway.
             _ = acquireDisplaySleepAssertionIfNeeded()
             spawnCaffeinateWake(seconds: kWakeCaffeinateDurationSec)
         },
@@ -957,7 +957,7 @@ func wakeDisplayAndDismissGraceLockDetailed(_ axApp: AXUIElement) -> WakeLoopOut
     return outcome
 }
 
-/// 统一安全唤醒：真密码锁屏绝不执行 caffeinate 或 SACScreenSaverStopNow；免密宽限期先唤醒显示器并按需停止屏保。
+/// Unified safe wake: never run caffeinate or SACScreenSaverStopNow for a real password lock; in the password-free grace period wake the display first and stop the screen saver as needed.
 func wakeDisplayAndDismissGraceLockIfSafe(_ axApp: AXUIElement) -> AXUIElement? {
     if case .window(let mw) = wakeDisplayAndDismissGraceLockDetailed(axApp) {
         return mw
@@ -983,8 +983,8 @@ func snapshotFailureContext(_ snap: ScreenLockSleepSnapshot = readScreenLockSlee
 }
 
 func getMainWindowWithSafeWakeDetailed(_ axApp: AXUIElement) -> WakeLoopOutcome<AXUIElement> {
-    // 入口先读原子锁屏/休眠快照：仅确认未锁屏且显示器已亮时才直接复用已有主窗口并挂上进程级防息屏保活，
-    // 禁止在锁屏或显示器息屏时凭残留 AX 句柄绕过安全校验与唤醒流程。
+    // The entry reads the atomic lock/sleep snapshot first: reuse an existing main window and attach the process-level anti-sleep keep-alive only when it confirms the screen is unlocked and the display is on,
+    // and never bypass the safety check and wake flow with a stale AX handle while locked or with the display asleep.
     let entrySnap = readScreenLockSleepSnapshot()
     if entrySnap.isPasswordRequiredFailSafe {
         return .failed(MainWindowFailureContext(
@@ -1005,7 +1005,7 @@ func getMainWindowWithSafeWakeDetailed(_ axApp: AXUIElement) -> WakeLoopOutcome<
         _ = acquireDisplaySleepAssertionIfNeeded()
         return .window(mw)
     case .failed(let failure):
-        // 真密码锁屏拦截/中止严禁再兜底拿窗；仅对非真密码锁屏的超时/过渡中止复查一次尾帧是否已解盾亮屏。
+        // After a real-password-lock intercept/abort, never fall back to grabbing a window; only for a timeout/transition abort that is not a real password lock, recheck the last frame once for an unshielded lit screen.
         if failure.reason != .passwordLocked && failure.reason != .wakeAbortedPasswordLocked {
             let afterSnap = readScreenLockSleepSnapshot()
             if !afterSnap.screenLocked && !afterSnap.displayAsleep, let mw = getMainWindow(axApp) {
@@ -1018,7 +1018,7 @@ func getMainWindowWithSafeWakeDetailed(_ axApp: AXUIElement) -> WakeLoopOutcome<
     }
 }
 
-/// 便捷封装：优先直接取主窗口；拿不到且处于免密护盾或显示器休眠时走安全唤醒。
+/// Convenience wrapper: prefer the main window directly; when unavailable and in the password-free shield or display sleep, use safe wake.
 func getMainWindowWithSafeWake(_ axApp: AXUIElement) -> AXUIElement? {
     if case .window(let mw) = getMainWindowWithSafeWakeDetailed(axApp) {
         return mw
@@ -1032,39 +1032,39 @@ func mainWindowUnavailableError(_ fallback: String, context: MainWindowFailureCo
     let stateText = snap.keybagLockState.map { String($0) } ?? "nil"
     switch ctx.reason {
     case .passwordLocked:
-        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag 处于需密码状态"
-        return "\(fallback)（macOS 当前处于真密码锁屏状态，keybag_lock_state=\(stateText)，\(detail)，已跳过自动唤醒；请解锁屏幕后重试）"
+        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag requires a password"
+        return "\(fallback) (macOS is currently under a real password lock, keybag_lock_state=\(stateText), \(detail); automatic wake was skipped; unlock the screen and retry)"
     case .wakeAbortedPasswordLocked:
-        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? "Keybag 处于需密码状态"
-        return "\(fallback)（macOS 安全唤醒中途检测到真密码锁屏，keybag_lock_state=\(stateText)，\(detail)，已立即中止唤醒；请解锁屏幕后重试）"
+        let detail = ctx.detail ?? snap.definitivePasswordLockDetail ?? "Keybag requires a password"
+        return "\(fallback) (a real password lock was detected mid-wake, keybag_lock_state=\(stateText), \(detail); the wake was aborted immediately; unlock the screen and retry)"
     case .wakeAbortedIndeterminate:
-        let detail = ctx.detail ?? snap.indeterminateDetail ?? "无法确认宽限状态"
-        return "\(fallback)（macOS 免密唤醒过渡期连续无法确认锁屏宽限状态，keybag_lock_state=\(stateText)，\(detail)，已按 fail-safe 中止唤醒；请轻触屏幕或解锁后重试）"
+        let detail = ctx.detail ?? snap.indeterminateDetail ?? "cannot confirm the grace state"
+        return "\(fallback) (during the password-free wake transition the lock grace state stayed unconfirmed, keybag_lock_state=\(stateText), \(detail); the wake was aborted fail-safe; touch the screen or unlock and retry)"
     case .wakeTimeoutScreenLocked:
-        return "\(fallback)（macOS 当前处于免密屏保/熄屏护盾态，尝试安全唤醒后仍未恢复；请轻触屏幕或解锁后重试）"
+        return "\(fallback) (macOS is in the password-free screen-saver/display-sleep shield and did not recover after a safe wake; touch the screen or unlock and retry)"
     case .wakeTimeoutDisplayAsleep:
-        return "\(fallback)（macOS 显示器当前处于休眠/息屏状态，尝试安全唤醒后仍未亮起；请唤醒屏幕或运行 caffeinate -dimsu 后重试）"
+        return "\(fallback) (the macOS display is asleep and did not light up after a safe wake; wake the screen or run caffeinate -dimsu and retry)"
     case .wakeTimeoutNoWindow:
-        return "\(fallback)（macOS 屏幕已从息屏/护盾恢复，但 WindowServer 尚未暴露 Gemini 主窗口；请稍后重试或确认 Gemini 主窗口未被关闭）"
+        return "\(fallback) (the macOS screen recovered from display sleep/shield, but WindowServer has not exposed the Gemini main window yet; retry later or make sure the Gemini main window is not closed)"
     case .noMainWindow:
         if snap.isPasswordRequiredFailSafe {
-            let detail = snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag 处于需密码状态"
-            return "\(fallback)（macOS 当前处于真密码锁屏状态，keybag_lock_state=\(stateText)，\(detail)，已跳过自动唤醒；请解锁屏幕后重试）"
+            let detail = snap.definitivePasswordLockDetail ?? snap.indeterminateDetail ?? "Keybag requires a password"
+            return "\(fallback) (macOS is currently under a real password lock, keybag_lock_state=\(stateText), \(detail); automatic wake was skipped; unlock the screen and retry)"
         }
         if snap.screenLocked {
-            return "\(fallback)（macOS 当前处于免密屏保/熄屏护盾态，尝试安全唤醒后仍未恢复；请轻触屏幕或解锁后重试）"
+            return "\(fallback) (macOS is in the password-free screen-saver/display-sleep shield and did not recover after a safe wake; touch the screen or unlock and retry)"
         }
         if snap.displayAsleep {
-            return "\(fallback)（macOS 显示器当前处于休眠/息屏状态，请唤醒屏幕或运行 caffeinate -dimsu 后重试）"
+            return "\(fallback) (the macOS display is asleep; wake the screen or run caffeinate -dimsu and retry)"
         }
         return fallback
     }
 }
 
 func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -> WakeLoopOutcome<AXUIElement> {
-    // 入口先读原子锁屏/休眠快照：严禁在锁屏或显示器息屏时凭残留 AX 窗口句柄绕过安全校验与唤醒。
+    // The entry reads the atomic lock/sleep snapshot first: never bypass the safety check and wake with a stale AX window handle while locked or with the display asleep.
     let entrySnap = readScreenLockSleepSnapshot()
-    // 真密码锁屏绝不唤醒、不保活、不 open googlegemini://newchat，快速失败避免误亮屏或产生空草稿。
+    // A real password lock never wakes, keeps alive, or opens googlegemini://newchat; fail fast to avoid lighting the screen by mistake or creating an empty draft.
     if entrySnap.isPasswordRequiredFailSafe {
         return .failed(MainWindowFailureContext(
             reason: .passwordLocked,
@@ -1073,7 +1073,7 @@ func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -
         ))
     }
 
-    // 最小化、隐藏(⌘H)、压在别的窗口下、桌面最上但非前台四种状态在未锁屏且亮屏时均可直接拿到主窗口（严禁恢复/抬升），并挂上防息屏保活。
+    // Minimized, hidden (Cmd+H), behind another window, and topmost-but-not-frontmost all allow grabbing the main window directly while unlocked with the display on (never restore/raise), and attach the anti-sleep keep-alive.
     if !entrySnap.screenLocked && !entrySnap.displayAsleep {
         if let mw = getMainWindow(axApp) {
             _ = acquireDisplaySleepAssertionIfNeeded()
@@ -1081,7 +1081,7 @@ func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -
         }
     }
 
-    // 免密屏保护盾或显示器休眠时先尝试安全唤醒；若唤醒后仍锁屏、仍休眠或中止，直接返回失败上下文防止盲目建空草稿。
+    // In the password-free screen shield or display sleep, try a safe wake first; if still locked, still asleep, or aborted, return the failure context directly so no empty draft is built blindly.
     var wakeFailure: MainWindowFailureContext? = nil
     if entrySnap.screenLocked || entrySnap.displayAsleep {
         switch wakeDisplayAndDismissGraceLockDetailed(axApp) {
@@ -1104,7 +1104,7 @@ func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -
         }
     }
 
-    // 建窗前二次守卫：确保不是在锁屏或息屏状态下盲目执行 open googlegemini://newchat，且绝不让旧 wakeFailure 覆盖最新锁屏/息屏状态。
+    // Second guard before creating a window: make sure open googlegemini://newchat is not run blindly while locked or with the display asleep, and never let a stale wakeFailure overwrite the latest lock/sleep state.
     let preCreateSnap = readScreenLockSleepSnapshot()
     if preCreateSnap.isPasswordRequiredFailSafe {
         releaseDisplaySleepAssertion()
@@ -1124,7 +1124,7 @@ func ensureMainWindowDetailed(_ axApp: AXUIElement, app: NSRunningApplication) -
     }
     _ = acquireDisplaySleepAssertionIfNeeded()
 
-    // 仅在真正完全没有主窗口（如用户 ⌘W 关窗或冷启动未建窗）时后台建窗，并立即保持隐藏或最小化，避免停留在屏幕上。
+    // Create a window in the background only when there is truly no main window (e.g. the user closed it with Cmd+W or a cold start built none), and immediately keep it hidden or minimized so it does not sit on screen.
     let wasHidden = app.isHidden
     var created = false
     if let mb = axAttr(axApp, kAXMenuBarAttribute) {
@@ -1298,8 +1298,8 @@ func findSplitGroupChildren(_ mw: AXUIElement) -> [AXUIElement] {
 }
 
 func findSplitGroupPanes(_ mw: AXUIElement) -> [AXUIElement] {
-    // AXSplitGroup 子节点为 [Sidebar AXGroup, AXSplitter, Content AXGroup]；
-    // 过滤掉 AXSplitter，避免把分割线误当成内容区容器（否则 ?? mw 兜底不生效且 stop_button 检测恒为 false）。
+    // AXSplitGroup children are [Sidebar AXGroup, AXSplitter, Content AXGroup];
+    // Filter out AXSplitter so the divider is not mistaken for the content container (otherwise the ?? mw fallback does not apply and stop_button detection is always false).
     return findSplitGroupChildren(mw).filter { axString($0, kAXRoleAttribute) != "AXSplitter" }
 }
 
@@ -1400,11 +1400,11 @@ func isSidebarItemBusyOrNeedsAttention(_ desc: String) -> Bool {
     return isSidebarItemBusy(desc) || isSidebarItemNeedsAttention(desc)
 }
 
-// 未验证: maxDepth 20 沿用本文件其他 AX 遍历的深度,12-11 起看复用对话认错/漏认再调
+// Unverified: maxDepth 20 matches other AX walks in this file; adjust if reuse conversation detection misfires or misses.
 func collectNonSidebarTexts(_ el: AXUIElement, maxDepth: Int = 20, depth: Int = 0, out: inout [String]) {
     if depth > maxDepth { return }
     let role = axString(el, kAXRoleAttribute)
-    // 跳过侧边栏列表，避免把其他会话的标题误当成当前会话正文
+    // Skip the sidebar list so other conversations' titles are not mistaken for the current conversation body
     if role == "AXOutline" { return }
     if role == "AXHeading" || role == "AXStaticText" {
         let d = axString(el, kAXDescriptionAttribute)
@@ -1425,16 +1425,16 @@ func conversationMatchesMountDir(_ mw: AXUIElement, mountCanonical: String, allC
     collectNonSidebarTexts(mw, maxDepth: 20, out: &texts)
     let joined = texts.joined(separator: "\n")
 
-    // 严禁借用用户自己的普通聊天：仅允许复用带有 gemini-app-run 特征的自动化任务会话
+    // Never reuse the user's own normal chats: only automation task conversations with gemini-app-run markers may be reused
     let isAutomatedTaskConv = joined.contains(".gemini-task/") ||
-        joined.contains("项目工作目录是 ") ||
+        joined.contains("The project working directory is ") ||
         joined.contains("[gapp-pool]") ||
-        joined.contains("绝对路径 ")
+        joined.contains("absolute path ")
     if !isAutomatedTaskConv {
         return false
     }
 
-    // 检查是否存在同 basename 的其他已连接目录（如 ~/work 与 ~/Projects/work）
+    // Check for other linked directories with the same basename (e.g. ~/work and ~/Projects/work)
     let sameBaseOthers = allConnected.filter { other in
         other != mountCanonical && URL(fileURLWithPath: other).lastPathComponent == mountBase
     }
@@ -1460,7 +1460,7 @@ func conversationMatchesMountDir(_ mw: AXUIElement, mountCanonical: String, allC
     }
 
     if !sameBaseOthers.isEmpty {
-        // 同名目录消歧：必须命中完整路径证据，防止挂错目录
+        // Disambiguate same-name directories: require full-path evidence to avoid mounting the wrong directory
         return hasPositivePath
     }
     return true
@@ -1480,7 +1480,7 @@ func conversationBodyHasMountPath(_ mw: AXUIElement, mountCanonical: String) -> 
 }
 
 func isConversationIdleAndReady(_ mw: AXUIElement) -> Bool {
-    // 若正在生成（存在 stop_button），绝不复用，防止串话
+    // If generating (stop_button present), never reuse, to prevent cross-talk
     if findStopButton(mw) != nil {
         return false
     }
@@ -1526,7 +1526,7 @@ func isElementOrRowSelected(_ btn: AXUIElement) -> (btnSelected: Bool, btnValueS
     return (btnSel, valSel, rowSel)
 }
 
-/// 纯函数：当侧栏按钮 AXPress 失败（如 AXError -25205，常见于会话本就是当前选中项）时，判断是否已选中并可安全继续。
+/// Pure function: when a sidebar button AXPress fails (e.g. AXError -25205, common when the conversation is already selected), decide whether it is selected and safe to continue.
 func shouldProceedAfterSidebarPressFailure(
     pressErrRaw: Int32,
     btnSelected: Bool,
@@ -1611,8 +1611,8 @@ struct SidebarScrollSearchResult {
     var scrollBefore: Double?
 }
 
-/// 在侧边栏查找目标会话：先查当前可视区；找不到时用 AXVerticalScrollBar 逐屏扫描（绝不截屏、不抢焦点、不切前台）。
-/// 调用方结束操作后须调用 restoreSidebarScrollPosition 还原滚动位置。
+/// Find the target conversation in the sidebar: check the visible area first; if not found, scan screen by screen with AXVerticalScrollBar (never screenshot, steal focus, or switch to front).
+/// The caller must call restoreSidebarScrollPosition after finishing to restore the scroll position.
 func findSidebarConversationWithScroll(_ axApp: AXUIElement, convId: String) -> SidebarScrollSearchResult {
     guard let mw = getMainWindow(axApp) else {
         return SidebarScrollSearchResult(item: nil, scrolled: false, scrollBefore: nil)
@@ -1625,7 +1625,7 @@ func findSidebarConversationWithScroll(_ axApp: AXUIElement, convId: String) -> 
         return SidebarScrollSearchResult(item: nil, scrolled: false, scrollBefore: nil)
     }
 
-    // 生成全量扫描位置序列：先从当前位置向下到底，再从顶部回到当前位置，覆盖 [0.0, 1.0] 全范围
+    // Build the full scan position sequence: from the current position down to the bottom, then from the top back to the current position, covering the full [0.0, 1.0] range
     var targets: [Double] = []
     var pos = origPos + kSidebarScrollStep
     while pos < 1.0 && targets.count < kSidebarMaxScrollSteps {
@@ -1679,7 +1679,7 @@ struct ReuseSelectionOutcome {
     var error: String?
 }
 
-/// 纯零弹窗复用已挂载指定父目录的空闲会话：只做 AXPress 侧边栏切换与 AX 校验，绝不触发 ConnectedFolderNSMenu。
+/// Pure zero-popup reuse of an idle conversation already mounted on the given parent directory: only AXPress sidebar switching and AX checks, never triggering ConnectedFolderNSMenu.
 func selectReusableMountedConversation(
     _ axApp: AXUIElement,
     mountCanonical: String,
@@ -1693,7 +1693,7 @@ func selectReusableMountedConversation(
             skippedBusyCount: 0,
             preferredBusyCount: 0,
             invalidRegisteredConvIds: [],
-            error: "未能展开或读取 Gemini 侧边栏会话列表"
+            error: "could not expand or read the Gemini sidebar conversation list"
         )
     }
 
@@ -1709,7 +1709,7 @@ func selectReusableMountedConversation(
     var orderedCandidates: [(item: SidebarConvItem, registered: Bool)] = []
     var seen: Set<String> = []
 
-    // 1. 优先尝试池中已登记、空闲且轮数最少的会话
+    // 1. Prefer a registered, idle conversation with the fewest turns
     for cid in preferredConvIds {
         if excludedConvIds.contains(cid) {
             continue
@@ -1724,7 +1724,7 @@ func selectReusableMountedConversation(
         seen.insert(cid)
     }
 
-    // 2. 其次扫描侧边栏其他未排除的空闲自动化会话（仅限最多 kMaxReuseScanCandidates 条）
+    // 2. Then scan other non-excluded idle automation conversations in the sidebar (up to kMaxReuseScanCandidates)
     var extraCount = 0
     for it in allItems {
         if seen.contains(it.id) { continue }
@@ -1742,7 +1742,7 @@ func selectReusableMountedConversation(
     }
 
     for cand in orderedCandidates {
-        // 每次点击前重新定位该按钮，防止列表重排导致句柄失效
+        // Re-locate the button before each click so a list reorder does not invalidate the handle
         guard let wNow = getMainWindow(axApp),
               let btnNow = axFind(wNow, maxDepth: 16, pred: {
                   axString($0, kAXRoleAttribute) == "AXButton" &&
@@ -1777,7 +1777,7 @@ func selectReusableMountedConversation(
             return false
         }
         if !settled { continue }
-        usleep(120_000) // 依据: 等待右侧正文与目录芯片完成渲染; 实测: 80-120ms 稳定
+        usleep(120_000) // Basis: wait for the right-side body and folder chip to render; verified: stable at 80-120ms
 
         guard let wCheck = getMainWindow(axApp) else { continue }
         if !isConversationIdleAndReady(wCheck) {
@@ -1812,14 +1812,14 @@ func selectReusableMountedConversation(
         }
     }
 
-    let invalidHint = invalidRegistered.isEmpty ? "" : "，已登记槽位目录不匹配 \(invalidRegistered.count) 个"
+    let invalidHint = invalidRegistered.isEmpty ? "" : ", \(invalidRegistered.count) registered slot directories did not match"
     return ReuseSelectionOutcome(
         ok: false,
         convId: nil,
         skippedBusyCount: skippedBusy,
         preferredBusyCount: preferredBusy,
         invalidRegisteredConvIds: invalidRegistered,
-        error: "未找到已挂载 \(mountCanonical) 的空闲可复用会话（忙碌 \(skippedBusy) 个\(invalidHint)）。为避免弹出 ConnectedFolderNSMenu 导致浮窗与抢焦点，默认派发禁止弹窗建槽；请先一次性执行 `gemini-app-run prepare-pool --dir \(mountCanonical)` 预建会话槽位，或显式加 `--allow-folder-menu`。"
+        error: "No idle reusable conversation mounted on \(mountCanonical) was found (\(skippedBusy) busy\(invalidHint)). To avoid ConnectedFolderNSMenu popping up and stealing focus, dispatch forbids popup slot-building by default; first run `gemini-app-run prepare-pool --dir \(mountCanonical)` once to pre-create conversation slots, or pass `--allow-folder-menu` explicitly."
     )
 }
 
@@ -1985,7 +1985,7 @@ func selectModelIfNeeded(
         return (true, startModel, false, [], nil)
     }
     guard let nextItem = findNextModelMenuItem(axApp) else {
-        return (false, startModel, false, [], "未在 Gemini 菜单栏找到「下一个模型 / Next Model」菜单项")
+        return (false, startModel, false, [], "No \"Next Model\" menu item found in the Gemini menu bar")
     }
     var seen: [String] = []
     if !startModel.isEmpty { seen.append(startModel) }
@@ -2006,12 +2006,12 @@ func selectModelIfNeeded(
         }
     }
     if !matched {
-        // 恢复原模型，避免残留状态变更
+        // Restore the original model to avoid a lingering state change
         for _ in 0..<8 where !startModel.isEmpty && cur != startModel {
             cur = pressNextModelAndWait(axApp, nextItem: nextItem, prevModel: cur)
         }
         let avail = seen.joined(separator: ", ")
-        return (false, cur, false, seen, "当前模式/账号无法切换到模型「\(target)」，当前可切换模型：\(avail)")
+        return (false, cur, false, seen, "the current mode/account cannot switch to model \"\(target)\"; switchable models: \(avail)")
     }
     return (true, cur, true, seen, nil)
 }
@@ -2021,10 +2021,10 @@ func withBackgroundFolderMenu<T>(
     _ handler: (AXUIElement, [AXUIElement]) -> (result: T, keepOpenForOpenPanel: Bool)
 ) -> (ok: Bool, value: T?, error: String?) {
     guard let mw = getMainWindow(axApp) else {
-        return (false, nil, "未找到 Gemini 主窗口")
+        return (false, nil, "Gemini main window not found")
     }
     guard let folderBtn = findFolderButton(mw) else {
-        return (false, nil, "未在任务模式界面找到「文件夹」按钮")
+        return (false, nil, "no \"Folders\" button found in the task-mode UI")
     }
 
     let sem = DispatchSemaphore(value: 0)
@@ -2061,7 +2061,7 @@ func withBackgroundFolderMenu<T>(
             axCancel(staleMenu)
         }
         _ = sem.wait(timeout: .now() + kMenuCloseWaitSec)
-        return (false, nil, "点击「文件夹」按钮后未出现已填充的文件夹菜单(AXMenu)")
+        return (false, nil, "no populated folder menu (AXMenu) appeared after clicking the \"Folders\" button")
     }
 
     let (val, keepOpen) = handler(menu, items)
@@ -2113,12 +2113,12 @@ func handleAllowSheetIfPresent(_ axApp: AXUIElement, expectedBase: String) -> (o
             }) {
                 axPress(dismissBtn)
             }
-            return (false, "Gemini 拒绝挂载该文件夹：\(msg.isEmpty ? "未知弹窗提示" : msg)")
+            return (false, "Gemini refused to mount the folder: \(msg.isEmpty ? "unknown popup message" : msg)")
         }
     }
 
     guard let finalW = getMainWindow(axApp), hasSelectedFolderChip(finalW, expectedName: expectedBase) else {
-        return (false, "选择文件夹「\(expectedBase)」后界面未确认挂载")
+        return (false, "the UI did not confirm mounting after selecting folder \"\(expectedBase)\"")
     }
     return (true, nil)
 }
@@ -2139,7 +2139,7 @@ struct DesktopSnapshot {
     var prevAppName: String
 }
 
-/// 捕获文件夹菜单建槽前的桌面状态：原前台非 Gemini 应用、其键盘焦点元素、Gemini 主窗口原态。
+/// Capture the desktop state before folder-menu slot-building: the previously frontmost non-Gemini app, its keyboard-focus element, and the Gemini main window's prior state.
 func captureDesktopSnapshot(app: NSRunningApplication, axApp: AXUIElement, mw: AXUIElement) -> DesktopSnapshot {
     let frontmost = NSWorkspace.shared.frontmostApplication
     let geminiState: String
@@ -2174,7 +2174,7 @@ func captureDesktopSnapshot(app: NSRunningApplication, axApp: AXUIElement, mw: A
     )
 }
 
-/// 纯函数：根据原桌面快照计算需要执行的恢复步骤（便于单元测试覆盖全部 4 种窗口状态）。
+/// Pure function: compute the restore steps from the original desktop snapshot (so unit tests cover all 4 window states).
 func computeDesktopRestoreSteps(geminiPrevState: String, hasPrevNonGeminiApp: Bool, hasPrevFocus: Bool) -> [String] {
     var steps: [String] = []
     if geminiPrevState == "minimized" {
@@ -2191,7 +2191,7 @@ func computeDesktopRestoreSteps(geminiPrevState: String, hasPrevNonGeminiApp: Bo
     return steps
 }
 
-/// 唯一允许调用 activate 的隔离函数：严格校验目标绝非 Gemini.app 后，才把焦点还给原先的前台非 Gemini 应用。
+/// The only isolated function allowed to call activate: after strictly verifying the target is not Gemini.app, return focus to the previously frontmost non-Gemini app.
 func restorePreviousNonGeminiApp(_ prevApp: NSRunningApplication, geminiPID: pid_t) -> Bool {
     guard prevApp.bundleIdentifier != kGeminiBundleID,
           prevApp.processIdentifier != geminiPID,
@@ -2205,7 +2205,7 @@ func restorePreviousNonGeminiApp(_ prevApp: NSRunningApplication, geminiPID: pid
     return prevApp.activate(options: NSApplication.ActivationOptions(rawValue: 2))
 }
 
-/// 文件夹菜单建槽结束后立刻恢复桌面原状（目标打断 < 1s）：恢复 Gemini 原态 + 切回原非 Gemini 应用并恢复键盘焦点。
+/// Restore the desktop immediately after folder-menu slot-building (interruption < 1s): restore Gemini's prior state and switch back to the previous non-Gemini app with keyboard focus.
 func restoreDesktopAfterFolderMenu(
     snapshot: DesktopSnapshot,
     app: NSRunningApplication,
@@ -2249,7 +2249,7 @@ func restoreDesktopAfterFolderMenu(
     return (!executed.isEmpty || planned.isEmpty, executed, elapsed)
 }
 
-/// 仅用于显式一次性 prepare-pool 建槽或显式传 --allow-folder-menu。
+/// Used only for explicit one-time prepare-pool slot-building or an explicit --allow-folder-menu.
 func formatFolderMenuMissingOutcome(
     targetCanonical: String,
     authorizedFolders: [String],
@@ -2266,7 +2266,7 @@ func formatFolderMenuMissingOutcome(
             mountDir: "",
             foregroundSec: 0,
             prevAppName: prevAppName,
-            error: "目标目录 \(targetCanonical) 已在 Gemini 授权列表中（已授权：\(authList)），但文件夹菜单为空（菜单未就绪，常见于 Gemini.app 冷启动或主窗口尚未唤醒）。请切到 Gemini.app 主窗口激活一次界面（或手动点一次输入框/文件夹按钮）后重试。"
+            error: "Target directory \(targetCanonical) is already in Gemini's authorized list (authorized: \(authList)), but the folder menu is empty (menu not ready, common on a Gemini.app cold start or before the main window wakes). Switch to the Gemini.app main window and interact with the UI once (or manually click the input box / folder button) and retry."
         )
     }
     if targetAuthorized {
@@ -2276,7 +2276,7 @@ func formatFolderMenuMissingOutcome(
             mountDir: "",
             foregroundSec: 0,
             prevAppName: prevAppName,
-            error: "目标目录 \(targetCanonical) 已在 Gemini 授权列表中（已授权：\(authList)），但当前文件夹菜单未出现匹配项（菜单项：\(menuList)）。请切到 Gemini.app 确认当前登录账号及「设置 -> 任务 -> 关联的文件夹」状态，必要时重启 Gemini.app 后重试。"
+            error: "Target directory \(targetCanonical) is already in Gemini's authorized list (authorized: \(authList)), but no matching item appeared in the current folder menu (menu items: \(menuList)). Switch to Gemini.app and check the signed-in account and Settings -> Tasks -> Linked folders, then restart Gemini.app if needed and retry."
         )
     }
     return FolderConnectOutcome(
@@ -2285,7 +2285,7 @@ func formatFolderMenuMissingOutcome(
         mountDir: "",
         foregroundSec: 0,
         prevAppName: prevAppName,
-        error: "目标目录 \(targetCanonical) 不在任何已连接父目录内（当前已授权：\(authList.isEmpty ? "无" : authList)；菜单项：\(menuList.isEmpty ? "空" : menuList)）。请先在 Gemini「设置 -> 任务 -> 关联的文件夹」添加父目录后重试。"
+        error: "Target directory \(targetCanonical) is not inside any linked parent directory (currently authorized: \(authList.isEmpty ? "none" : authList); menu items: \(menuList.isEmpty ? "empty" : menuList)). Add the parent directory in Gemini under Settings -> Tasks -> Linked folders and retry."
     )
 }
 
@@ -2348,7 +2348,7 @@ func connectFolderViaMenu(_ axApp: AXUIElement, targetDir: String, preferredMoun
     }
 
     if pick.pressErr != .success {
-        return FolderConnectOutcome(ok: false, mode: "", mountDir: matchedPath, foregroundSec: 0, prevAppName: prevName, error: "点选文件夹菜单项失败（AXError \(pick.pressErr.rawValue)）")
+        return FolderConnectOutcome(ok: false, mode: "", mountDir: matchedPath, foregroundSec: 0, prevAppName: prevName, error: "failed to click the folder menu item (AXError \(pick.pressErr.rawValue))")
     }
 
     let mountBase = URL(fileURLWithPath: matchedPath).lastPathComponent
@@ -2452,13 +2452,13 @@ func dismissBackupLimitCardIfPresent(_ axApp: AXUIElement, waitTimeoutSec: Doubl
 
 func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPostWait: Bool = false) -> (ok: Bool, backupSkipped: Bool, error: String?) {
     guard let mw = getMainWindow(axApp), let ta = findComposerTextArea(mw) else {
-        return (false, false, "未找到任务输入框(AXTextArea)")
+        return (false, false, "task input box (AXTextArea) not found")
     }
 
     var writeOk = false
     for _ in 0..<2 {
         let err = AXUIElementSetAttributeValue(ta, kAXValueAttribute as CFString, prompt as CFTypeRef)
-        usleep(180_000) // 依据: 等待 SwiftUI 绑定同步到输入框; 实测: 150-200ms 同步完成
+        usleep(180_000) // Basis: wait for the SwiftUI binding to sync to the input box; verified: sync completes in 150-200ms
         let readback = axString(ta, kAXValueAttribute).trimmingCharacters(in: .whitespacesAndNewlines)
         if err == .success && !readback.isEmpty {
             writeOk = true
@@ -2467,7 +2467,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
         usleep(150_000)
     }
     if !writeOk {
-        return (false, false, "后台通过 AXValue 向 Gemini 任务输入框写入提示词失败")
+        return (false, false, "failed to write the prompt into the Gemini task input box via AXValue in the background")
     }
 
     let hasSend = waitUntil(timeoutSec: kSendEnableTimeoutSec, intervalMs: 60) {
@@ -2481,7 +2481,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
     guard hasSend,
           let w = getMainWindow(axApp),
           let sendBtn = findSendButton(w) else {
-        return (false, false, "未找到可用的发送按钮(send_button)")
+        return (false, false, "no usable send button (send_button) found")
     }
 
     func verifySubmitted(timeout: Double) -> Bool {
@@ -2512,7 +2512,7 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
         return (true, backupSkipped, nil)
     }
 
-    usleep(400_000) // 依据: 等待可能出现的备份提示卡片或一次性引导页渲染; 实测: 无弹窗时直接跳过
+    usleep(400_000) // Basis: wait for a possible backup prompt card or one-time onboarding page to render; verified: skipped when there is no popup
     if dismissBackupLimitCardIfPresent(axApp, waitTimeoutSec: 0.0) {
         backupSkipped = true
     } else if let wOnb = getMainWindow(axApp),
@@ -2526,13 +2526,13 @@ func inputAndSendPromptBackground(_ axApp: AXUIElement, prompt: String, skipPost
         usleep(450_000)
     }
 
-    // 不再二次点击发送：首次点击可能已经发出、只是输入框还没刷新，
-    // 再点一次会把同一任务发两遍（实测出现过同一任务进两个对话、输入框残留任务文字）。
-    // 这里只把确认等待延长到原来两次的总和；仍未确认时带 MAYBE_SENT 标记报失败，交给上层决定。
+    // Do not click send a second time: the first click may already have sent, with the input just not refreshed yet;
+    // a second click would send the same task twice (observed as one task entering two conversations with task text left in the input).
+    // Here the confirm wait is just extended to the sum of the original two; if still unconfirmed, report failure with a MAYBE_SENT marker and let the caller decide.
     let submitted = verifySubmitted(timeout: kSubmitVerifyHalfTimeoutSec * 2)
 
     if !submitted {
-        return (false, backupSkipped, "后台点击发送按钮后输入框未清空，任务可能已发出（MAYBE_SENT），为避免重复发送不再重试")
+        return (false, backupSkipped, "the input box did not clear after the background send click; the task may have been sent (MAYBE_SENT); not retrying to avoid a duplicate send")
     }
 
     if !backupSkipped && dismissBackupLimitCardIfPresent(axApp, waitTimeoutSec: kBackupPromptPostDispatchWaitSec) {
@@ -2575,7 +2575,7 @@ guard let cmd = args.first else {
     emitAndExit(JSONResult(
         ok: false,
         code: 2,
-        error: "用法: gemini-ax-helper <check|dump|resolve-mount|plan-desktop-restore|connect-folder|prepare-pool-slot|dispatch|dismiss-backup-prompt|conv-status|continue-conv|stop-conv|rename-conv> [--dir <路径>] [--mount-dir <路径>] [--conv-id <会话ID>] [--title <标题>] [--prompt <内容>] [--wait-sec <秒>]"
+        error: "Usage: gemini-ax-helper <check|dump|resolve-mount|plan-desktop-restore|connect-folder|prepare-pool-slot|dispatch|dismiss-backup-prompt|conv-status|continue-conv|stop-conv|rename-conv> [--dir <path>] [--mount-dir <path>] [--conv-id <conv-id>] [--title <title>] [--prompt <text>] [--wait-sec <sec>]"
     ))
 }
 
@@ -2624,7 +2624,7 @@ if cmd == "resolve-mount" {
         }
     }
     if targetDir.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "resolve-mount 需要 --dir 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "resolve-mount requires the --dir argument"))
     }
     let absDir = canonicalPath(targetDir)
     let activeUserAlias = resolveActiveUserAlias()
@@ -2634,7 +2634,7 @@ if cmd == "resolve-mount" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: mode == "exact" ? "目标目录已直接连接" : "已命中预连父目录：\(best)",
+            message: mode == "exact" ? "target directory is directly linked" : "matched a pre-linked parent directory: \(best)",
             folder_mode: mode,
             mount_dir: best,
             target_dir: absDir,
@@ -2646,7 +2646,7 @@ if cmd == "resolve-mount" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: "目标目录不在任何已连接父目录内",
+        message: "target directory is not inside any linked parent directory",
         folder_mode: "unconnected",
         mount_dir: "",
         target_dir: absDir,
@@ -2677,7 +2677,7 @@ if cmd == "plan-desktop-restore" {
     }
     let validStates = Set(["minimized", "hidden", "behind", "front"])
     if !validStates.contains(geminiState) {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "无效的 --gemini-state：\(geminiState)"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "invalid --gemini-state: \(geminiState)"))
     }
     let steps = computeDesktopRestoreSteps(
         geminiPrevState: geminiState,
@@ -2687,7 +2687,7 @@ if cmd == "plan-desktop-restore" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: "桌面恢复计划生成成功",
+        message: "desktop restore plan generated",
         desktop_restored: !steps.isEmpty,
         gemini_prev_state: geminiState,
         restore_steps: steps,
@@ -2836,7 +2836,7 @@ if cmd == "self-test-rename-fixture" {
     } else if mode == "confirm" {
         matched = isRenameConfirmButton(id: btnId, title: btnTitle, desc: btnDesc, enabled: btnEnabled)
     } else {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "未知 self-test-rename-fixture mode: \(mode)", renamed: false))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "unknown self-test-rename-fixture mode: \(mode)", renamed: false))
     }
     emitAndExit(JSONResult(
         ok: true,
@@ -2878,7 +2878,7 @@ if cmd == "self-test-wake-transition" {
     guard let data = framesRaw.data(using: .utf8),
           let frames = try? JSONDecoder().decode([WakeTestFrame].self, from: data),
           !frames.isEmpty else {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "self-test-wake-transition 需要非空合法 --frames-json"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "self-test-wake-transition requires a non-empty valid --frames-json"))
     }
     var idx = 0
     var currentFrame = frames[0]
@@ -2904,7 +2904,7 @@ if cmd == "self-test-wake-transition" {
                 ts = f.timestamp.isFinite ? f.timestamp : (virtualTs + pollIntervalSec)
                 virtualTs = ts
             } else {
-                // 帧耗尽后按 pollIntervalSec 单调推进虚拟时钟，确保畸形/未达截止时间输入也能有限步收束而非死循环。
+                // After frames run out, advance the virtual clock monotonically by pollIntervalSec so malformed or not-yet-due input still converges in a bounded number of steps instead of looping forever.
                 f = frames[frames.count - 1]
                 virtualTs += pollIntervalSec
                 ts = virtualTs
@@ -2949,7 +2949,7 @@ if cmd == "self-test-wake-transition" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini.app is running but the main window could not be obtained", context: failure),
             step_timings_ms: counters,
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
@@ -2964,9 +2964,9 @@ if cmd == "self-test-wake-transition" {
 
 func checkAccessibilityTrustedForGemini() -> Bool {
     if #available(macOS 27.3, *) {
-        // macOS 27.3 引入按应用授权（系统与 App 保护覆盖 / 辅助功能）；
-        // 仅授权 com.google.GeminiMacOS 时，全局 AXIsProcessTrusted() 会返回 false。
-        // 用 dlsym(RTLD_DEFAULT = -2, ...) 动态解析符号，避免低版本 macOS SDK（如 27.2 或 CI runner）编译失败。
+        // macOS 27.3 introduces per-app authorization (System and App Protection Overrides / Accessibility);
+        // when only com.google.GeminiMacOS is authorized, the global AXIsProcessTrusted() returns false.
+        // Resolve the symbol dynamically with dlsym(RTLD_DEFAULT = -2, ...) so older macOS SDKs (e.g. 27.2 or a CI runner) still compile.
         if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kAXTrustedCheckOptionTargetBundleIdentifier"),
            let keyRef = sym.assumingMemoryBound(to: Unmanaged<CFString>?.self).pointee {
             let key = keyRef.takeUnretainedValue() as String
@@ -2996,7 +2996,7 @@ if cmd == "check" {
         emitAndExit(JSONResult(
             ok: false,
             code: 10,
-            error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，启用当前终端/宿主应用以及 gemini-ax-helper 的权限后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
+            error: "Missing macOS Accessibility permission: open System Settings -> Privacy & Security -> Accessibility and enable permission for the current terminal/host app and gemini-ax-helper, then retry (on macOS 27.3+ authorize under Accessibility or System and App Protection Overrides, which supports scoping to Gemini.app only).",
             trusted: false,
             gemini_running: running,
             gemini_installed: installed,
@@ -3012,17 +3012,17 @@ if cmd == "check" {
         ))
     }
     let checkMsg: String = {
-        if !installed { return "未找到 /Applications/Gemini.app" }
-        if passwordRequired { return "辅助功能权限正常，但当前 macOS 处于真密码锁屏状态（keybag_lock_state=\(keybagLockState)，已跳过自动唤醒，派发将返回退出码 11）" }
-        if locked { return "辅助功能权限正常，但当前 macOS 处于免密屏保/熄屏宽限期护盾态（派发前将尝试安全唤醒解除护盾）" }
-        if asleep { return "辅助功能权限正常，但显示器当前处于息屏状态（派发前将尝试唤醒）" }
-        return "辅助功能权限与 Gemini.app 状态正常（纯后台零弹窗复用派发就绪）"
+        if !installed { return "/Applications/Gemini.app not found" }
+        if passwordRequired { return "Accessibility permission is fine, but macOS is under a real password lock (keybag_lock_state=\(keybagLockState); automatic wake skipped; dispatch returns exit code 11)" }
+        if locked { return "Accessibility permission is fine, but macOS is in the password-free screen-saver/display-sleep grace shield (dispatch will try a safe wake to lift the shield)" }
+        if asleep { return "Accessibility permission is fine, but the display is asleep (dispatch will try to wake it)" }
+        return "Accessibility permission and Gemini.app status are fine (ready for pure-background zero-popup reuse dispatch)"
     }()
     emitAndExit(JSONResult(
         ok: installed,
         code: installed ? 0 : 11,
         message: checkMsg,
-        error: installed ? nil : "未安装 /Applications/Gemini.app",
+        error: installed ? nil : "/Applications/Gemini.app is not installed",
         trusted: true,
         gemini_running: running,
         gemini_installed: installed,
@@ -3042,7 +3042,7 @@ if !trusted {
     emitAndExit(JSONResult(
         ok: false,
         code: 10,
-        error: "缺少 macOS 辅助功能权限：请打开「系统设置 -> 隐私与安全性 -> 辅助功能」，允许当前终端或调用程序控制电脑后重试（macOS 27.3+ 请在「辅助功能」或「系统与 App 保护覆盖」中授权，支持仅限定给 Gemini.app）。",
+        error: "Missing macOS Accessibility permission: open System Settings -> Privacy & Security -> Accessibility and allow the current terminal or calling program to control the computer, then retry (on macOS 27.3+ authorize under Accessibility or System and App Protection Overrides, which supports scoping to Gemini.app only).",
         trusted: false
     ))
 }
@@ -3053,7 +3053,7 @@ if cmd == "composer-ready" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: "Gemini.app 未运行",
+            error: "Gemini.app is not running",
             gemini_running: false,
             composer_ready: false,
             composer_has_draft: false,
@@ -3069,7 +3069,7 @@ if cmd == "composer-ready" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未找到 Gemini 主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini main window not found", context: failure),
             gemini_running: true,
             composer_ready: false,
             composer_has_draft: false,
@@ -3092,8 +3092,8 @@ if cmd == "composer-ready" {
     emitAndExit(JSONResult(
         ok: hasComposer,
         code: hasComposer ? 0 : 11,
-        message: hasComposer ? "主窗口输入框已就绪" : "主窗口输入框(AXTextArea)尚未就绪",
-        error: hasComposer ? nil : "主窗口输入框(AXTextArea)尚未就绪",
+        message: hasComposer ? "main window input box is ready" : "main window input box (AXTextArea) is not ready yet",
+        error: hasComposer ? nil : "main window input box (AXTextArea) is not ready yet",
         gemini_running: true,
         composer_ready: hasComposer,
         composer_has_draft: hasDraft,
@@ -3104,7 +3104,7 @@ if cmd == "composer-ready" {
 
 if cmd == "dump" {
     guard let app = ensureGeminiRunning() else {
-        fputs("未找到或无法启动 /Applications/Gemini.app\n", stderr)
+        fputs("/Applications/Gemini.app not found or could not be launched\n", stderr)
         exit(11)
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
@@ -3113,7 +3113,7 @@ if cmd == "dump" {
     case .window(let win):
         mw = win
     case .failed(let failure):
-        let errMsg = mainWindowUnavailableError("未找到 Gemini 主窗口", context: failure)
+        let errMsg = mainWindowUnavailableError("Gemini main window not found", context: failure)
         let kbState = failure.snapshot.keybagLockState.map { Int($0) } ?? -1
         fputs("\(errMsg) [window_unavailable_reason=\(failure.reason.rawValue), screen_locked=\(failure.snapshot.screenLocked), display_asleep=\(failure.snapshot.displayAsleep), password_required=\(failure.snapshot.isPasswordRequiredFailSafe), keybag_lock_state=\(kbState)]\n", stderr)
         releaseDisplaySleepAssertion()
@@ -3136,12 +3136,12 @@ if cmd == "connect-folder" {
         }
     }
     if targetDir.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "connect-folder 需要 --dir 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "connect-folder requires the --dir argument"))
     }
     var isDir: ObjCBool = false
     let absDir = canonicalPath(targetDir)
     guard FileManager.default.fileExists(atPath: absDir, isDirectory: &isDir), isDir.boolValue else {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "目标目录不存在：\(absDir)"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "target directory does not exist: \(absDir)"))
     }
 
     let activeUserAlias = resolveActiveUserAlias()
@@ -3150,7 +3150,7 @@ if cmd == "connect-folder" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "目录已在 Gemini Connected folders 中，无需重复连接",
+            message: "directory is already in Gemini Connected folders; no need to connect again",
             folder_mode: "already_connected",
             mount_dir: absDir,
             target_dir: absDir,
@@ -3160,11 +3160,11 @@ if cmd == "connect-folder" {
         ))
     }
 
-    // 为彻底避免前景抢占与窗口抬升，不再在代码内拉起 NSOpenPanel 强制切前台
+    // To fully avoid foreground stealing and window raising, no longer launch NSOpenPanel to force the foreground
     emitAndExit(JSONResult(
         ok: false,
         code: 13,
-        error: "目录 \(absDir) 尚未加入 Gemini「已连接的文件夹」。为防止切前台与窗口浮起，已禁用自动弹 NSOpenPanel；请手动在 Gemini「设置 -> 已连接的文件夹」添加 \(absDir) 一次，随后执行 `gemini-app-run prepare-pool --dir \(absDir)` 即可全程纯后台零弹窗派活。",
+        error: "Directory \(absDir) is not in Gemini's connected folders yet. To prevent foreground switching and window raising, automatic NSOpenPanel is disabled; add \(absDir) manually once under Gemini Settings -> Connected folders, then run `gemini-app-run prepare-pool --dir \(absDir)` for fully background zero-popup dispatch.",
         folder_mode: "unconnected",
         target_dir: absDir,
         foreground_sec: 0.0,
@@ -3185,7 +3185,7 @@ if cmd == "prepare-pool-slot" {
         }
     }
     if targetDir.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "prepare-pool-slot 需要 --dir 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "prepare-pool-slot requires the --dir argument"))
     }
     let absDir = canonicalPath(targetDir)
     let connected = readAuthorizedConnectedFolders()
@@ -3193,13 +3193,13 @@ if cmd == "prepare-pool-slot" {
         emitAndExit(JSONResult(
             ok: false,
             code: 13,
-            error: "目录 \(absDir) 未在 Gemini 已连接目录中，请先在 Gemini 设置里添加后再建槽。",
+            error: "Directory \(absDir) is not in Gemini's connected directories; add it in Gemini settings first, then build a slot.",
             folder_mode: "unconnected",
             target_dir: absDir
         ))
     }
     guard let app = ensureGeminiRunning() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "无法启动或连接 /Applications/Gemini.app"))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "could not launch or connect to /Applications/Gemini.app"))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     let mw: AXUIElement
@@ -3210,7 +3210,7 @@ if cmd == "prepare-pool-slot" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini.app is running but the main window could not be obtained", context: failure),
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
             password_required: failure.snapshot.isPasswordRequiredFailSafe,
@@ -3233,17 +3233,17 @@ if cmd == "prepare-pool-slot" {
 
     guard startNewTask(axApp, mw) else {
         let r = ensureRestored()
-        emitAndExit(JSONResult(ok: false, code: 12, error: "未能新建对话或切换到任务模式", prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
+        emitAndExit(JSONResult(ok: false, code: 12, error: "could not start a new chat or switch to task mode", prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
     }
     let conn = connectFolderViaMenu(axApp, targetDir: bestRoot, preferredMountDir: bestRoot)
     let r = ensureRestored()
     if !conn.ok {
-        emitAndExit(JSONResult(ok: false, code: 13, error: conn.error ?? "挂载父目录失败", target_dir: absDir, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
+        emitAndExit(JSONResult(ok: false, code: 13, error: conn.error ?? "failed to mount the parent directory", target_dir: absDir, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
     }
-    let initPrompt = "[gapp-pool] 初始化后台复用会话槽位（mount=\(bestRoot)），请只回复 OK，不要修改任何文件。"
+    let initPrompt = "[gapp-pool] initialize a background reusable conversation slot (mount=\(bestRoot)); reply only OK and do not modify any files."
     let sent = inputAndSendPromptBackground(axApp, prompt: initPrompt)
     if !sent.ok {
-        emitAndExit(JSONResult(ok: false, code: 14, error: sent.error ?? "初始化槽位发送失败", mount_dir: bestRoot, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
+        emitAndExit(JSONResult(ok: false, code: 14, error: sent.error ?? "failed to send the slot initialization", mount_dir: bestRoot, prev_app: snapshot.prevAppName, desktop_restored: r.restored, gemini_prev_state: snapshot.geminiPrevState, restore_steps: r.steps, restore_sec: r.elapsedSec))
     }
     var newConvId = ""
     _ = waitUntil(timeoutSec: 5.0, intervalMs: 120) {
@@ -3265,7 +3265,7 @@ if cmd == "prepare-pool-slot" {
             }
             return 25.0
         }()
-        // 等待 UI 将刚发出的初始化消息状态刷新到侧边栏 / stop_button，再轮询直至 "OK" 回复结束变为真正空闲
+        // Wait for the UI to refresh the just-sent initialization message into the sidebar / stop_button, then poll until the "OK" reply ends and it becomes truly idle
         if idleWaitSec > 0.0 {
             usleep(350_000)
             slotIdleReady = waitUntil(timeoutSec: idleWaitSec, intervalMs: 250) {
@@ -3288,7 +3288,7 @@ if cmd == "prepare-pool-slot" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: slotIdleReady ? "已预建挂载 \(bestRoot) 的空闲复用会话槽位" : "已预建挂载 \(bestRoot) 的复用会话槽位（仍在等待初始化回复结束）",
+        message: slotIdleReady ? "pre-created an idle reusable conversation slot mounted on \(bestRoot)" : "pre-created a reusable conversation slot mounted on \(bestRoot) (still waiting for the initialization reply to end)",
         folder_mode: conn.mode,
         mount_dir: bestRoot,
         target_dir: absDir,
@@ -3309,7 +3309,7 @@ if cmd == "dismiss-backup-prompt" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "Gemini.app 未运行，无需处理备份上限提示",
+            message: "Gemini.app is not running; no backup-limit prompt to handle",
             gemini_running: false,
             backup_skipped: false
         ))
@@ -3319,7 +3319,7 @@ if cmd == "dismiss-backup-prompt" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "Gemini 主窗口未打开，无需处理备份上限提示",
+            message: "the Gemini main window is not open; no backup-limit prompt to handle",
             gemini_running: true,
             backup_skipped: false
         ))
@@ -3328,7 +3328,7 @@ if cmd == "dismiss-backup-prompt" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: skipped ? "已后台点击备份上限提示卡片的「继续」按钮" : "未发现备份上限提示卡片",
+        message: skipped ? "clicked the \"Continue\" button on the backup-limit prompt card in the background" : "no backup-limit prompt card found",
         gemini_running: true,
         backup_skipped: skipped
     ))
@@ -3370,19 +3370,19 @@ if cmd == "dispatch" {
             skipPostWait = true
             i += 1
         } else if args[i] == "--allow-open-panel" {
-            // 兼容旧 CLI 参数：不再走前台 open-panel
+            // Backward-compatible old CLI argument: no longer uses the foreground open-panel
             i += 1
         } else {
             i += 1
         }
     }
     if targetDir.isEmpty || prompt.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "dispatch 需要 --dir 与 --prompt 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "dispatch requires the --dir and --prompt arguments"))
     }
     var isDir: ObjCBool = false
     let absDir = canonicalPath(targetDir)
     guard FileManager.default.fileExists(atPath: absDir, isDirectory: &isDir), isDir.boolValue else {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "目标项目文件夹不存在：\(absDir)"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "target project folder does not exist: \(absDir)"))
     }
 
     let connected = readAuthorizedConnectedFolders()
@@ -3395,7 +3395,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 13,
-            error: "目标目录 \(absDir) 不在任何已连接父目录内。请先在 Gemini「设置 -> 已连接的文件夹」添加父目录，再执行 `gemini-app-run prepare-pool --dir <父目录>`。",
+            error: "Target directory \(absDir) is not inside any linked parent directory. Add the parent directory in Gemini under Settings -> Connected folders, then run `gemini-app-run prepare-pool --dir <parent-dir>`.",
             folder_mode: "unconnected",
             target_dir: absDir,
             foreground_sec: 0.0
@@ -3404,7 +3404,7 @@ if cmd == "dispatch" {
 
     let prevName = NSWorkspace.shared.frontmostApplication?.localizedName ?? ""
     guard let app = ensureGeminiRunning() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "无法启动或连接 /Applications/Gemini.app"))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "could not launch or connect to /Applications/Gemini.app"))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     let mw: AXUIElement
@@ -3415,7 +3415,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("Gemini.app 已运行但未能获取主窗口", context: failure),
+            error: mainWindowUnavailableError("Gemini.app is running but the main window could not be obtained", context: failure),
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
             password_required: failure.snapshot.isPasswordRequiredFailSafe,
@@ -3432,7 +3432,7 @@ if cmd == "dispatch" {
     var dispatchMode = "reuse"
     var folderMode = (resolvedMount == absDir) ? "exact" : "parent"
 
-    // 默认走纯零弹窗复用已挂载目录的空闲会话，不触发 ConnectedFolderNSMenu
+    // By default use pure zero-popup reuse of an idle conversation already mounted on the directory, without triggering ConnectedFolderNSMenu
     let reuse = selectReusableMountedConversation(
         axApp,
         mountCanonical: resolvedMount,
@@ -3443,7 +3443,7 @@ if cmd == "dispatch" {
         selectedConvId = cid
         dispatchMode = "reuse"
     } else if allowFolderMenu {
-        // 仅在显式允许 --allow-folder-menu 时才走新建对话 + 文件夹菜单建槽；建槽前先拍桌面快照，菜单收尾后立刻恢复桌面（目标打断 < 1s）
+        // Only with an explicit --allow-folder-menu does it start a new chat and build a slot via the folder menu; it snapshots the desktop first and restores it right after the menu finishes (interruption < 1s)
         let beforeIds = Set(listSidebarConversations(mw).map { $0.id })
         let snapshot = captureDesktopSnapshot(app: app, axApp: axApp, mw: mw)
         var restoreOutcome: (restored: Bool, steps: [String], elapsedSec: Double)? = nil
@@ -3458,7 +3458,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 12,
-                error: "未能新建对话或切换到 Gemini 任务模式",
+                error: "could not start a new chat or switch to Gemini task mode",
                 prev_app: snapshot.prevAppName,
                 desktop_restored: r.restored,
                 gemini_prev_state: snapshot.geminiPrevState,
@@ -3467,13 +3467,13 @@ if cmd == "dispatch" {
             ))
         }
         let conn = connectFolderViaMenu(axApp, targetDir: absDir, preferredMountDir: resolvedMount)
-        // 文件夹菜单选完即刻恢复桌面，再在后台写入提示词并发送，把窗口/焦点打断压到最低
+        // Restore the desktop right after the folder-menu selection, then write and send the prompt in the background, minimizing window/focus interruption
         let r = ensureRestored()
         if !conn.ok {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 13,
-                error: conn.error ?? "连接项目文件夹失败",
+                error: conn.error ?? "failed to connect the project folder",
                 folder_mode: conn.mode,
                 mount_dir: conn.mountDir,
                 target_dir: absDir,
@@ -3492,7 +3492,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 14,
-                error: sent.error ?? "发送任务失败",
+                error: sent.error ?? "failed to send the task",
                 folder_mode: folderMode,
                 mount_dir: conn.mountDir,
                 target_dir: absDir,
@@ -3519,7 +3519,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "任务已通过显式菜单建槽派发到 Gemini.app",
+            message: "task dispatched to Gemini.app via explicit menu slot-building",
             folder_mode: folderMode,
             mount_dir: conn.mountDir,
             target_dir: absDir,
@@ -3535,12 +3535,12 @@ if cmd == "dispatch" {
             restore_sec: r.elapsedSec
         ))
     } else {
-        // 仅当目标目录的已登记槽位真实忙碌时才标 pool_all_busy=true，避免因无关会话或坏槽位触发上层循环重扫
+        // Set pool_all_busy=true only when registered slots for the target directory are truly busy, so unrelated conversations or bad slots do not make the caller rescan in a loop
         let allBusy = !preferredConvIds.isEmpty && reuse.preferredBusyCount > 0
         emitAndExit(JSONResult(
             ok: false,
             code: 13,
-            error: reuse.error ?? "未找到可复用的空闲已挂载会话",
+            error: reuse.error ?? "no reusable idle mounted conversation found",
             folder_mode: folderMode,
             mount_dir: resolvedMount,
             target_dir: absDir,
@@ -3562,7 +3562,7 @@ if cmd == "dispatch" {
             emitAndExit(JSONResult(
                 ok: false,
                 code: 14,
-                error: mRes.error ?? "切换模型失败",
+                error: mRes.error ?? "failed to switch model",
                 folder_mode: folderMode,
                 mount_dir: resolvedMount,
                 target_dir: absDir,
@@ -3583,7 +3583,7 @@ if cmd == "dispatch" {
         emitAndExit(JSONResult(
             ok: false,
             code: 14,
-            error: sent.error ?? "发送任务失败",
+            error: sent.error ?? "failed to send the task",
             folder_mode: folderMode,
             mount_dir: resolvedMount,
             target_dir: absDir,
@@ -3602,7 +3602,7 @@ if cmd == "dispatch" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: sent.backupSkipped ? "任务已零弹窗复用会话后台派发（已自动跳过备份上限提示）" : "任务已零弹窗复用会话后台派发",
+        message: sent.backupSkipped ? "task dispatched in the background via zero-popup conversation reuse (backup-limit prompt auto-skipped)" : "task dispatched in the background via zero-popup conversation reuse",
         folder_mode: folderMode,
         mount_dir: resolvedMount,
         target_dir: absDir,
@@ -3618,7 +3618,7 @@ if cmd == "dispatch" {
     ))
 }
 
-// 匹配工具运行确认的完整标题，避免把「允许」通用按钮当作工具授权。
+// Match the full tool-run confirmation title so the generic \"Allow\" button is not taken as tool authorization.
 func toolConfirmationName(_ text: String) -> String? {
     let patterns = [
         #"^要运行\s*[“「『"]([^”」』"\r\n]+)[”」』"]\s*吗\s*[?？]$"#,
@@ -3655,8 +3655,8 @@ func isAllowConfirmationButton(id: String, title: String, desc: String) -> Bool 
     return isAllowConfirmationButtonLabel(title) || isAllowConfirmationButtonLabel(desc)
 }
 
-// 弹窗关闭按钮的唯一判定规则：仅 action-button-2 或描述为取消/Cancel 的按钮可安全按下。
-// title 保留仅为与 self-test-dismiss-button 参数对齐，判定不看 title。
+// The only rule for the popup close button: only action-button-2 or a button described as Cancel can be pressed safely.
+// title is kept only to align with the self-test-dismiss-button argument; the decision does not look at title.
 func isSheetDismissButton(id: String, title: String, desc: String) -> Bool {
     if id == "action-button-2" {
         return true
@@ -3666,7 +3666,7 @@ func isSheetDismissButton(id: String, title: String, desc: String) -> Bool {
 }
 
 func allowToolConfirmation(_ window: AXUIElement) -> String? {
-    // 依据: 与 conv-status 的会话正文 AX 扫描同深度。只在含标题和按钮的紧邻容器按。
+    // Basis: same depth as the conv-status conversation-body AX scan. Press only in the immediate container that has the title and button.
     let promptDepth = 18
     let isPrompt: (AXUIElement) -> Bool = { el in
         let role = axString(el, kAXRoleAttribute)
@@ -3682,7 +3682,7 @@ func allowToolConfirmation(_ window: AXUIElement) -> String? {
               toolConfirmationName(axString(title, $0))
           }).first else { return nil }
     var container = axParent(title)
-    // 依据: 标题、内容与操作区通常同卡或隔一层布局组；再向外可能碰到无关确认。
+    // Basis: the title, content, and action area are usually in the same card or one layout group apart; going further out may hit an unrelated confirmation.
     let cardParentLimit = 3
     for _ in 0..<cardParentLimit {
         guard let card = container, !CFEqual(card, window) else { return nil }
@@ -3725,13 +3725,13 @@ if cmd == "conv-status" {
         }
     }
     if convId.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "conv-status 需要 --conv-id 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "conv-status requires the --conv-id argument"))
     }
     guard let app = getGeminiApp() else {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "Gemini.app 未运行",
+            message: "Gemini.app is not running",
             gemini_running: false,
             conv_id: convId,
             conv_found: false,
@@ -3740,14 +3740,14 @@ if cmd == "conv-status" {
         ))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
-    // 真密码锁屏/入口状态未知时禁止触碰侧边栏，同时保持 conv-status 原 ok=true/code=0 契约并附带锁屏/息屏诊断字段。
+    // While under a real password lock or with the entry state unknown, do not touch the sidebar, and keep conv-status's original ok=true/code=0 contract while adding lock/display-sleep diagnostic fields.
     let entrySnap = readScreenLockSleepSnapshot()
     if entrySnap.isPasswordRequiredFailSafe {
         let failure = snapshotFailureContext(entrySnap)
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "未能读取 Gemini 主窗口或侧边栏",
+            message: "could not read the Gemini main window or sidebar",
             gemini_running: true,
             conv_id: convId,
             conv_found: false,
@@ -3768,7 +3768,7 @@ if cmd == "conv-status" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "未能读取 Gemini 主窗口或侧边栏",
+            message: "could not read the Gemini main window or sidebar",
             gemini_running: true,
             conv_id: convId,
             conv_found: false,
@@ -3794,7 +3794,7 @@ if cmd == "conv-status" {
         emitAndExit(JSONResult(
             ok: true,
             code: 0,
-            message: "侧边栏未找到该会话",
+            message: "conversation not found in the sidebar",
             gemini_running: true,
             conv_id: convId,
             conv_found: false,
@@ -3840,7 +3840,7 @@ if cmd == "conv-status" {
     emitAndExit(JSONResult(
         ok: true,
         code: 0,
-        message: needsAttention ? "会话需要注意(等待确认)" : (inProgress ? "会话进行中" : "会话已停止"),
+        message: needsAttention ? "conversation needs attention (waiting for confirmation)" : (inProgress ? "conversation in progress" : "conversation stopped"),
         gemini_running: true,
         conv_id: convId,
         conv_found: true,
@@ -3886,14 +3886,14 @@ if cmd == "continue-conv" {
         }
     }
     if convId.isEmpty || mountDir.isEmpty || prompt.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "continue-conv 需要 --conv-id、--mount-dir 与 --prompt 参数"))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "continue-conv requires the --conv-id, --mount-dir and --prompt arguments"))
     }
     let mountCanonical = canonicalPath(mountDir)
     guard let app = getGeminiApp() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法续跑", conv_id: convId, continued: false))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app is not running; cannot continue", conv_id: convId, continued: false))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
-    // 先走统一安全窗口获取与 fail-safe 校验：真密码锁屏或唤醒失败时立刻 code=11 早退，严禁继续操作侧边栏。
+    // Go through the unified safe window acquisition and fail-safe check first: on a real password lock or failed wake, exit early with code=11 at once and never touch the sidebar.
     switch getMainWindowWithSafeWakeDetailed(axApp) {
     case .window:
         break
@@ -3901,7 +3901,7 @@ if cmd == "continue-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法续跑", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot continue", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -3918,7 +3918,7 @@ if cmd == "continue-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法续跑", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot continue", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -3946,7 +3946,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 13,
-            error: "防串话护栏拦截：侧边栏未找到本件租用的会话 \(convId)",
+            error: "cross-talk guard blocked: the conversation leased by this job was not found in the sidebar \(convId)",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: false,
@@ -3960,7 +3960,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: true,
             code: 0,
-            message: "侧边栏显示会话需要注意(等待确认)，跳过续跑",
+            message: "the sidebar shows the conversation needs attention (waiting for confirmation); skipping continue",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -3975,7 +3975,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: true,
             code: 0,
-            message: "侧边栏显示会话仍在进行中，跳过续跑",
+            message: "the sidebar shows the conversation is still in progress; skipping continue",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4009,7 +4009,7 @@ if cmd == "continue-conv" {
             finishContinue(JSONResult(
                 ok: false,
                 code: 14,
-                error: "后台切换到会话 \(convId) 失败（AXError \(pressErr.rawValue)）",
+                error: "background switch to conversation \(convId) failed (AXError \(pressErr.rawValue))",
                 mount_dir: mountCanonical,
                 conv_id: convId,
                 conv_found: true,
@@ -4027,7 +4027,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: "切换到会话 \(convId) 后等待输入框就绪超时",
+            error: "timed out waiting for the input box after switching to conversation \(convId)",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4035,14 +4035,14 @@ if cmd == "continue-conv" {
             press_fallback_selected: pressFallbackSelected
         ))
     }
-    usleep(120_000) // 依据: 等待右侧正文与目录芯片完成渲染; 实测: 80-120ms 稳定
+    usleep(120_000) // Basis: wait for the right-side body and folder chip to render; verified: stable at 80-120ms
 
     guard let wCheck = getMainWindow(axApp) else {
         let failure = snapshotFailureContext()
         finishContinue(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("切换会话后主窗口句柄失效", context: failure),
+            error: mainWindowUnavailableError("the main window handle became invalid after switching conversations", context: failure),
             conv_id: convId,
             continued: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4055,12 +4055,12 @@ if cmd == "continue-conv" {
         ))
     }
 
-    // 切入本件会话后二次核对正文 stop_button，防止侧边栏文案滞后导致向仍在跑的会话发续跑
+    // After switching into this conversation, recheck the body stop_button so a lagging sidebar label does not send a continue into a still-running conversation
     if findStopButton(wCheck) != nil {
         finishContinue(JSONResult(
             ok: true,
             code: 0,
-            message: "正文检测到 stop_button，会话仍在进行中，跳过续跑",
+            message: "stop_button detected in the body; the conversation is still in progress; skipping continue",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4079,7 +4079,7 @@ if cmd == "continue-conv" {
             finishContinue(JSONResult(
                 ok: true,
                 code: 0,
-                message: "切入本件会话发现备份上限提示并已后台点击继续，暂不消耗续跑次数",
+                message: "the backup-limit prompt was found after switching in and Continue was clicked in the background; this does not consume a continue attempt",
                 mount_dir: mountCanonical,
                 backup_skipped: true,
                 conv_id: convId,
@@ -4094,13 +4094,13 @@ if cmd == "continue-conv" {
         }
     }
 
-    // 防串话护栏：核对目录芯片与正文均含本件 mount_dir 完整路径
+    // Cross-talk guard: verify both the folder chip and the body contain this job's full mount_dir path
     if !conversationMatchesMountDir(wCheck, mountCanonical: mountCanonical, allConnected: allConnected) ||
        !conversationBodyHasMountPath(wCheck, mountCanonical: mountCanonical) {
         finishContinue(JSONResult(
             ok: false,
             code: 13,
-            error: "防串话护栏拦截：会话 \(convId) 正文未包含本件挂载路径 \(mountCanonical) 或目录标签不匹配，拒绝发送续跑提示",
+            error: "cross-talk guard blocked: conversation \(convId)'s body does not contain this job's mount path \(mountCanonical), or the folder label does not match; refusing to send the continue prompt",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4114,7 +4114,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: "会话 \(convId) 当前输入框不可用，无法发送续跑提示",
+            error: "conversation \(convId)'s input box is currently unavailable; cannot send the continue prompt",
             mount_dir: mountCanonical,
             conv_id: convId,
             conv_found: true,
@@ -4134,7 +4134,7 @@ if cmd == "continue-conv" {
             finishContinue(JSONResult(
                 ok: false,
                 code: 14,
-                error: mRes.error ?? "在原会话切换模型失败",
+                error: mRes.error ?? "failed to switch model in the original conversation",
                 mount_dir: mountCanonical,
                 conv_id: convId,
                 conv_found: true,
@@ -4154,7 +4154,7 @@ if cmd == "continue-conv" {
         finishContinue(JSONResult(
             ok: false,
             code: 14,
-            error: sent.error ?? "在原会话发送续跑提示失败",
+            error: sent.error ?? "failed to send the continue prompt in the original conversation",
             mount_dir: mountCanonical,
             backup_skipped: sent.backupSkipped,
             conv_id: convId,
@@ -4171,7 +4171,7 @@ if cmd == "continue-conv" {
     finishContinue(JSONResult(
         ok: true,
         code: 0,
-        message: pressFallbackSelected ? "会话已处于选中态，已在原会话发送续跑提示" : "已在原会话发送续跑提示",
+        message: pressFallbackSelected ? "the conversation was already selected; sent the continue prompt in the original conversation" : "sent the continue prompt in the original conversation",
         mount_dir: mountCanonical,
         backup_skipped: sent.backupSkipped,
         conv_id: convId,
@@ -4190,7 +4190,7 @@ if cmd == "continue-conv" {
 
 if cmd == "stop-conv" || cmd == "click-stop" {
     var convId = ""
-    // 依据: 点击停止按钮后等待 Gemini.app 收起 stop_button 的默认上限 10 秒，兼顾响应速度与慢停场景。
+    // Basis: after clicking stop, the default 10s upper bound for Gemini.app to remove stop_button, balancing response speed and slow-stop cases.
     var waitSec: Double = 10.0
     var i = 1
     while i < args.count {
@@ -4207,13 +4207,13 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         }
     }
     if convId.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "\(cmd) 需要 --conv-id 参数", stopped: false))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "\(cmd) requires the --conv-id argument", stopped: false))
     }
     guard let app = getGeminiApp() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法停止会话", conv_id: convId, stopped: false))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app is not running; cannot stop the conversation", conv_id: convId, stopped: false))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
-    // 先走统一安全窗口获取与 fail-safe 校验：真密码锁屏或唤醒失败时立刻 code=11 早退，严禁继续操作侧边栏。
+    // Go through the unified safe window acquisition and fail-safe check first: on a real password lock or failed wake, exit early with code=11 at once and never touch the sidebar.
     switch getMainWindowWithSafeWakeDetailed(axApp) {
     case .window:
         break
@@ -4221,7 +4221,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法停止会话", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot stop the conversation", context: failure),
             conv_id: convId,
             stopped: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4238,7 +4238,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法停止会话", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot stop the conversation", context: failure),
             conv_id: convId,
             stopped: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4263,7 +4263,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         finishStop(JSONResult(
             ok: false,
             code: 13,
-            error: "侧边栏未找到会话 \(convId)，无法停止",
+            error: "conversation \(convId) not found in the sidebar; cannot stop",
             conv_id: convId,
             conv_found: false,
             in_progress: false,
@@ -4281,7 +4281,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
             return state.btnSelected || state.btnValueSelected || state.parentRowSelected
         }
         guard selected else {
-            finishStop(JSONResult(ok: false, code: 14, error: "未确认已切到目标会话", conv_id: convId, stopped: false))
+            finishStop(JSONResult(ok: false, code: 14, error: "not confirmed to have switched to the target conversation", conv_id: convId, stopped: false))
         }
     }
     guard let mw = getMainWindow(axApp) else {
@@ -4289,7 +4289,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         finishStop(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("切换会话后主窗口句柄失效", context: failure),
+            error: mainWindowUnavailableError("the main window handle became invalid after switching conversations", context: failure),
             conv_id: convId,
             conv_found: true,
             stopped: false,
@@ -4308,7 +4308,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         finishStop(JSONResult(
             ok: true,
             code: 0,
-            message: "会话已处于停止状态",
+            message: "the conversation is already stopped",
             conv_id: convId,
             conv_found: true,
             in_progress: false,
@@ -4324,7 +4324,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
             finishStop(JSONResult(
                 ok: false,
                 code: 14,
-                error: "点击 stop_button 失败（AXError \(perr.rawValue)）",
+                error: "failed to click stop_button (AXError \(perr.rawValue))",
                 conv_id: convId,
                 conv_found: true,
                 in_progress: true,
@@ -4333,7 +4333,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
             ))
         }
     }
-    // 依据: 每 200ms 轮询一次 stop_button 与侧边栏忙态，确认会话真正停下。
+    // Basis: poll stop_button and the sidebar busy state every 200ms to confirm the conversation really stopped.
     let stoppedOk = waitUntil(timeoutSec: waitSec, intervalMs: 200) {
         guard let wNow = getMainWindow(axApp) else { return false }
         let hasStopNow = findStopButton(wNow) != nil
@@ -4345,7 +4345,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
         finishStop(JSONResult(
             ok: true,
             code: 0,
-            message: "已点击停止并确认会话停下",
+            message: "clicked stop and confirmed the conversation stopped",
             conv_id: convId,
             conv_found: true,
             in_progress: false,
@@ -4358,7 +4358,7 @@ if cmd == "stop-conv" || cmd == "click-stop" {
     finishStop(JSONResult(
         ok: false,
         code: 14,
-        error: "点击停止后等待 \(String(format: "%.1f", waitSec))s 超时，会话仍在运行",
+        error: "timed out after waiting \(String(format: "%.1f", waitSec))s after clicking stop; the conversation is still running",
         conv_id: convId,
         conv_found: true,
         in_progress: true,
@@ -4386,23 +4386,23 @@ if cmd == "rename-conv" {
     }
     newTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     if convId.isEmpty || newTitle.isEmpty {
-        emitAndExit(JSONResult(ok: false, code: 2, error: "rename-conv 需要 --conv-id 与 --title 参数", renamed: false))
+        emitAndExit(JSONResult(ok: false, code: 2, error: "rename-conv requires the --conv-id and --title arguments", renamed: false))
     }
     guard let app = getGeminiApp() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法重命名会话", conv_id: convId, renamed: false))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app is not running; cannot rename the conversation", conv_id: convId, renamed: false))
     }
     if app.isHidden {
         emitAndExit(JSONResult(
             ok: false,
             code: 14,
-            error: "Gemini.app 当前处于最小化或隐藏状态，跳过重命名以避免 macOS 滞后弹出 AXSheet（保持普通后台窗口即可正常静默重命名）",
+            error: "Gemini.app is currently minimized or hidden; skipping rename to avoid macOS popping up a delayed AXSheet (a normal background window renames silently)",
             conv_id: convId,
             renamed: false
         ))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
-    // 先尝试安全唤醒与 fail-safe 校验：真密码锁屏或唤醒失败时立刻 code=11 早退，严禁继续操作侧边栏；
-    // 拿到主窗口后再校验最小化，防止免密护盾解除后暴露出的最小化窗口绕过 AXSheet 保护直接触发重命名。
+    // First try a safe wake and fail-safe check: on a real password lock or failed wake, exit early with code=11 at once and never touch the sidebar;
+    // After getting the main window, check minimization so a minimized window exposed after the password-free shield lifts cannot bypass the AXSheet guard and trigger a rename.
     let mwPre: AXUIElement
     switch getMainWindowWithSafeWakeDetailed(axApp) {
     case .window(let win):
@@ -4411,7 +4411,7 @@ if cmd == "rename-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法重命名会话", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot rename the conversation", context: failure),
             conv_id: convId,
             renamed: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4427,7 +4427,7 @@ if cmd == "rename-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 14,
-            error: "Gemini.app 当前处于最小化或隐藏状态，跳过重命名以避免 macOS 滞后弹出 AXSheet（保持普通后台窗口即可正常静默重命名）",
+            error: "Gemini.app is currently minimized or hidden; skipping rename to avoid macOS popping up a delayed AXSheet (a normal background window renames silently)",
             conv_id: convId,
             renamed: false
         ))
@@ -4437,7 +4437,7 @@ if cmd == "rename-conv" {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口或侧边栏，无法重命名会话", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window or sidebar; cannot rename the conversation", context: failure),
             conv_id: convId,
             renamed: false,
             screen_locked: failure.snapshot.screenLocked,
@@ -4463,7 +4463,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 13,
-            error: "侧边栏未找到会话 \(convId)，无法重命名",
+            error: "conversation \(convId) not found in the sidebar; cannot rename",
             conv_id: convId,
             conv_found: false,
             renamed: false
@@ -4485,8 +4485,8 @@ if cmd == "rename-conv" {
     }
 
     func findOpenContextMenu() -> AXUIElement? {
-        // 实测(v1.153): Gemini 侧栏每个会话 AXCell 内自带与按钮同级的 AXMenu（id=sidebar.conversation.<cid>），
-        // 优先在 btnNow 同级/父节点内按 convId 精确匹配，避免误命中其他会话的隐藏 AXMenu。
+        // Verified (v1.153): each Gemini sidebar conversation AXCell has its own AXMenu at the same level as the button (id=sidebar.conversation.<cid>),
+        // Match convId precisely within btnNow's siblings/parents first, to avoid hitting another conversation's hidden AXMenu.
         if let parent = axParent(btnNow) {
             for child in axChildren(parent) {
                 if axString(child, kAXRoleAttribute) == "AXMenu" {
@@ -4595,7 +4595,7 @@ if cmd == "rename-conv" {
         }
     }
     if openedMenu == nil {
-        // 实测(v1.153): 对侧栏按钮调用 AXShowMenu 可能返回 -25204，但同级 AXMenu 仍可被定位与点击。
+        // Verified (v1.153): calling AXShowMenu on a sidebar button may return -25204, but the sibling AXMenu can still be located and clicked.
         _ = AXUIElementPerformAction(btnNow, kAXShowMenuAction as CFString)
         _ = waitUntil(timeoutSec: kRenameMenuAppearTimeoutSec, intervalMs: kRenamePollIntervalMs) {
             openedMenu = findOpenContextMenu()
@@ -4614,7 +4614,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "未能打开侧边栏会话菜单（未找到更多菜单按钮且 AXShowMenu 未弹出菜单）",
+            error: "could not open the sidebar conversation menu (no more-menu button found and AXShowMenu did not pop up a menu)",
             conv_id: convId,
             conv_found: true,
             renamed: false
@@ -4625,7 +4625,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "侧边栏会话菜单未找到「重命名/Rename」菜单项，已取消不盲点",
+            error: "no \"Rename\" menu item found in the sidebar conversation menu; cancelled instead of clicking blindly",
             conv_id: convId,
             conv_found: true,
             renamed: false
@@ -4638,7 +4638,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "点击重命名菜单项失败（AXError \(pressRenameErr.rawValue)）",
+            error: "failed to click the Rename menu item (AXError \(pressRenameErr.rawValue))",
             conv_id: convId,
             conv_found: true,
             renamed: false
@@ -4708,7 +4708,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "点击重命名后未找到标题输入框(AXTextField)，已自动尝试关闭残留弹窗",
+            error: "no title text field (AXTextField) found after clicking Rename; automatically tried to close the leftover popup",
             conv_id: convId,
             conv_found: true,
             renamed: false
@@ -4721,13 +4721,13 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "写入重命名标题失败（AXError \(setErr.rawValue)）",
+            error: "failed to write the rename title (AXError \(setErr.rawValue))",
             conv_id: convId,
             conv_found: true,
             renamed: false
         ))
     }
-    usleep(120_000) // 依据: 等待 SwiftUI AXTextField 绑定同步后再点击确认按钮
+    usleep(120_000) // Basis: wait for the SwiftUI AXTextField binding to sync before clicking the confirm button
 
     var confirmed = false
     if let container = renameContainer,
@@ -4754,7 +4754,7 @@ if cmd == "rename-conv" {
         finishRename(JSONResult(
             ok: false,
             code: 14,
-            error: "未能确认提交重命名标题（未找到确认按钮且 AXConfirm 失败）",
+            error: "could not confirm the rename title (no confirm button found and AXConfirm failed)",
             conv_id: convId,
             conv_found: true,
             renamed: false
@@ -4781,7 +4781,7 @@ if cmd == "rename-conv" {
     finishRename(JSONResult(
         ok: true,
         code: 0,
-        message: "已重命名会话",
+        message: "conversation renamed",
         conv_id: convId,
         conv_found: true,
         sidebar_desc: descAfter,
@@ -4792,14 +4792,14 @@ if cmd == "rename-conv" {
 
 if cmd == "read-model" {
     guard let app = getGeminiApp() else {
-        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app 未运行，无法读取模型档位", model_readable: false))
+        emitAndExit(JSONResult(ok: false, code: 11, error: "Gemini.app is not running; cannot read the model tier", model_readable: false))
     }
     let axApp = AXUIElementCreateApplication(app.processIdentifier)
     if case .failed(let failure) = getMainWindowWithSafeWakeDetailed(axApp) {
         emitAndExit(JSONResult(
             ok: false,
             code: 11,
-            error: mainWindowUnavailableError("未能读取 Gemini 主窗口，无法读取模型档位", context: failure),
+            error: mainWindowUnavailableError("could not read the Gemini main window; cannot read the model tier", context: failure),
             model_readable: false,
             screen_locked: failure.snapshot.screenLocked,
             display_asleep: failure.snapshot.displayAsleep,
@@ -4811,9 +4811,9 @@ if cmd == "read-model" {
         ))
     }
     if let name = readCurrentModelName(axApp) {
-        emitAndExit(JSONResult(ok: true, code: 0, message: "读取到模型档位控件", model_tier: name, model_readable: true))
+        emitAndExit(JSONResult(ok: true, code: 0, message: "model tier control read", model_tier: name, model_readable: true))
     }
-    emitAndExit(JSONResult(ok: true, code: 0, message: "AX 树未暴露模型/思考档位控件，读不到", model_readable: false))
+    emitAndExit(JSONResult(ok: true, code: 0, message: "the AX tree did not expose a model/thinking tier control; unreadable", model_readable: false))
 }
 
-emitAndExit(JSONResult(ok: false, code: 2, error: "未知子命令：\(cmd)"))
+emitAndExit(JSONResult(ok: false, code: 2, error: "unknown subcommand: \(cmd)"))

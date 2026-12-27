@@ -72,8 +72,8 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_headless_status",
         "description": (
-            "无头 GPU 模式自检：查看官方 google-colab-cli 安装状态、当前登录账号（colab whoami）、"
-            "活跃云端会话（colab sessions）以及算力单元余额（colab usage），无需打开浏览器。"
+            "Headless GPU mode self-check: show the official google-colab-cli install state, the signed-in account (colab whoami), "
+            "active cloud sessions (colab sessions), and the compute-unit balance (colab usage), without opening a browser."
         ),
         "inputSchema": {
             "type": "object",
@@ -81,7 +81,7 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（默认读 GEMINIDOCK_COLAB_AUTH 或 oauth2）",
+                    "description": "Optional: auth method (defaults to GEMINIDOCK_COLAB_AUTH or oauth2)",
                 },
             },
         },
@@ -89,63 +89,63 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_gpu_run",
         "description": (
-            "无头一次性云端算力执行（封装官方 colab run）：自动申请指定 CPU/GPU/TPU 运行时，"
-            "执行传入的 Python 代码或本地脚本，返回 stdout/stderr 后自动释放 VM（防算力单元泄漏）。"
-            "适合训练评测、批量 OCR/ASR、数据分析等独立任务。"
+            "Headless one-shot cloud compute (wraps the official colab run): automatically requests the given CPU/GPU/TPU runtime, "
+            "runs the passed Python code or local script, returns stdout/stderr, then releases the VM (prevents compute-unit leaks). "
+            "Suited to independent tasks such as training evaluation, batch OCR/ASR, and data analysis."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "code": {
                     "type": "string",
-                    "description": "要执行的 Python 代码正文（与 script_path 二选一）",
+                    "description": "Python code body to run (choose one of code or script_path)",
                 },
                 "script_path": {
                     "type": "string",
-                    "description": "本机 Python 脚本绝对路径（与 code 二选一）",
+                    "description": "Absolute path to a local Python script (choose one of code or script_path)",
                 },
                 "gpu": {
                     "type": "string",
                     "enum": ["T4", "L4", "G4", "A100", "H100"],
-                    "description": "可选：GPU 型号（不传且不传 tpu 则使用 CPU；可用型号取决于 Colab 账号档位）",
+                    "description": "Optional: GPU model (if neither gpu nor tpu is given, CPU is used; available models depend on the Colab account tier)",
                 },
                 "tpu": {
                     "type": "string",
                     "enum": ["V5E1", "V6E1"],
-                    "description": "可选：TPU 型号（与 gpu 互斥）",
+                    "description": "Optional: TPU model (mutually exclusive with gpu)",
                 },
                 "high_mem": {
                     "type": "boolean",
-                    "description": "是否请求高内存机型（仅 Colab Pro/Pro+ 支持），默认 false",
+                    "description": "Whether to request a high-memory machine (Colab Pro/Pro+ only); default false",
                     "default": False,
                 },
                 "keep": {
                     "type": "boolean",
-                    "description": "执行完毕后是否保留 VM 不销毁（默认 false 自动释放；若为 true 建议同时指定 session）",
+                    "description": "Whether to keep the VM alive after execution (default false releases it; if true, also pass session)",
                     "default": False,
                 },
                 "session": {
                     "type": "string",
-                    "description": "可选：会话名称（配合 keep=true 方便后续用 colab_session_exec 复用）",
+                    "description": "Optional: session name (use with keep=true for later reuse via colab_session_exec)",
                 },
                 "script_args": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "可选：传给脚本的命令行参数列表",
+                    "description": "Optional: list of command-line arguments passed to the script",
                 },
                 "env": {
                     "type": "object",
-                    "description": "可选：注入到远端内核的环境变量键值对（KEY: VALUE）",
+                    "description": "Optional: environment-variable key/value pairs injected into the remote kernel (KEY: VALUE)",
                 },
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "总超时秒数（默认 600，范围 15-3600）",
+                    "description": "Total timeout in seconds (default 600, range 15-3600)",
                     "default": 600,
                 },
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（oauth2 或 adc）",
+                    "description": "Optional: auth method (oauth2 or adc)",
                 },
             },
         },
@@ -153,40 +153,40 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_session_new",
         "description": (
-            "无头创建一个命名持久 Colab 运行时（封装 colab new -s <session>），"
-            "跨多次 colab_session_exec 保留 Python 导入、变量与 GPU 显存状态。用完请务必调用 colab_session_stop 释放。"
+            "Headless create of a named persistent Colab runtime (wraps colab new -s <session>), "
+            "preserving Python imports, variables, and GPU memory state across multiple colab_session_exec calls. Always call colab_session_stop to release it when done."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session": {
                     "type": "string",
-                    "description": "会话名称（必填，例如 gpu1，便于后续复用与销毁）",
+                    "description": "Session name (required, e.g. gpu1, for later reuse and teardown)",
                 },
                 "gpu": {
                     "type": "string",
                     "enum": ["T4", "L4", "G4", "A100", "H100"],
-                    "description": "可选：GPU 型号（不传且不传 tpu 则创建 CPU 会话）",
+                    "description": "Optional: GPU model (if neither gpu nor tpu is given, a CPU session is created)",
                 },
                 "tpu": {
                     "type": "string",
                     "enum": ["V5E1", "V6E1"],
-                    "description": "可选：TPU 型号（与 gpu 互斥）",
+                    "description": "Optional: TPU model (mutually exclusive with gpu)",
                 },
                 "high_mem": {
                     "type": "boolean",
-                    "description": "是否请求高内存机型（需 Colab Pro/Pro+），默认 false",
+                    "description": "Whether to request a high-memory machine (requires Colab Pro/Pro+); default false",
                     "default": False,
                 },
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "创建会话超时秒数（默认 180，范围 15-600）",
+                    "description": "Session-creation timeout in seconds (default 180, range 15-600)",
                     "default": 180,
                 },
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（oauth2 或 adc）",
+                    "description": "Optional: auth method (oauth2 or adc)",
                 },
             },
             "required": ["session"],
@@ -195,41 +195,41 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_session_exec",
         "description": (
-            "在已有无头持久 Colab 会话中执行 Python 代码或本地 .py/.ipynb 文件（封装 colab exec），"
-            "复用同一内核状态（无需重复导入模型/权重）。"
+            "Run Python code or a local .py/.ipynb file in an existing headless persistent Colab session (wraps colab exec), "
+            "reusing the same kernel state (no need to re-import models/weights)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session": {
                     "type": "string",
-                    "description": "目标会话名称（由 colab_session_new 创建）",
+                    "description": "Target session name (created by colab_session_new)",
                 },
                 "code": {
                     "type": "string",
-                    "description": "通过 stdin 执行的 Python / IPython 代码（与 file_path 二选一）",
+                    "description": "Python / IPython code run through stdin (choose one of code or file_path)",
                 },
                 "file_path": {
                     "type": "string",
-                    "description": "本机 .py 或 .ipynb 文件路径（直接读取发往远端执行，与 code 二选一）",
+                    "description": "Local .py or .ipynb file path (read and sent to the remote for execution; choose one of code or file_path)",
                 },
                 "output_image": {
                     "type": "string",
-                    "description": "可选：将远端生成的图像/图表保存到本机的路径",
+                    "description": "Optional: local path to save an image/chart generated on the remote",
                 },
                 "env": {
                     "type": "object",
-                    "description": "可选：注入到远端内核的环境变量键值对",
+                    "description": "Optional: environment-variable key/value pairs injected into the remote kernel",
                 },
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "执行超时秒数（默认 600，范围 15-3600）",
+                    "description": "Execution timeout in seconds (default 600, range 15-3600)",
                     "default": 600,
                 },
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（oauth2 或 adc）",
+                    "description": "Optional: auth method (oauth2 or adc)",
                 },
             },
             "required": ["session"],
@@ -237,23 +237,23 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "colab_session_stop",
-        "description": "停止并释放指定无头 Colab 会话（或传 all=true 停止全部活跃会话），避免持续占用算力单元。",
+        "description": "Stop and release the given headless Colab session (or pass all=true to stop all active sessions), to avoid holding compute units.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session": {
                     "type": "string",
-                    "description": "要停止的会话名称（当 all=false 时必填）",
+                    "description": "Session name to stop (required when all=false)",
                 },
                 "all": {
                     "type": "boolean",
-                    "description": "是否停止全部活跃会话（对应 colab stop --all），默认 false",
+                    "description": "Whether to stop all active sessions (colab stop --all); default false",
                     "default": False,
                 },
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（oauth2 或 adc）",
+                    "description": "Optional: auth method (oauth2 or adc)",
                 },
             },
         },
@@ -261,43 +261,43 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_file_op",
         "description": (
-            "无头 Colab 会话远端文件与依赖操作：支持 ls（列文件）、upload（上传本地文件）、"
-            "download（下载远端产物）、rm（删除远端文件）及 install（远端 uv/pip 装包）。"
+            "Remote file and dependency operations for a headless Colab session: supports ls (list files), upload (upload a local file), "
+            "download (download a remote artifact), rm (delete a remote file), and install (remote uv/pip package install)."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "session": {
                     "type": "string",
-                    "description": "目标会话名称",
+                    "description": "Target session name",
                 },
                 "action": {
                     "type": "string",
                     "enum": ["ls", "upload", "download", "rm", "install"],
-                    "description": "操作类型：ls | upload | download | rm | install",
+                    "description": "Operation type: ls | upload | download | rm | install",
                 },
                 "local_path": {
                     "type": "string",
-                    "description": "本机文件路径（upload / download 时必填）",
+                    "description": "Local file path (required for upload / download)",
                 },
                 "remote_path": {
                     "type": "string",
-                    "description": "远端路径（ls 默认 /content；upload / download / rm 时必填）",
+                    "description": "Remote path (ls defaults to /content; required for upload / download / rm)",
                 },
                 "packages": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "要安装的 Python 包列表（action=install 时必填，如 ['torch', 'transformers']）",
+                    "description": "List of Python packages to install (required for action=install, e.g. ['torch', 'transformers'])",
                 },
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "超时秒数（默认 300，范围 15-1800）",
+                    "description": "Timeout in seconds (default 300, range 15-1800)",
                     "default": 300,
                 },
                 "auth": {
                     "type": "string",
                     "enum": ["oauth2", "adc"],
-                    "description": "可选：鉴权方式（oauth2 或 adc）",
+                    "description": "Optional: auth method (oauth2 or adc)",
                 },
             },
             "required": ["session", "action"],
@@ -306,16 +306,16 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_connect",
         "description": (
-            "[浏览器模式] 打开并连接浏览器中的 Google Colab 会话（底层调用官方 colab-mcp 的 "
-            "open_colab_browser_connection），等待用户在浏览器中确认授权后，自动拉取并返回所有已解锁的 "
-            "Colab Notebook 工具及其参数 Schema。日常跑脚本优先用无头工具 colab_gpu_run / colab_session_*。"
+            "[Browser mode] Open and connect a Google Colab session in the browser (wraps the official colab-mcp "
+            "open_colab_browser_connection); after the user confirms authorization in the browser, automatically fetch and return all unlocked "
+            "Colab Notebook tools and their parameter schemas. For everyday script runs, prefer the headless tools colab_gpu_run / colab_session_*."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "等待浏览器确认连接的超时秒数（默认 75，范围 15-180）",
+                    "description": "Timeout in seconds to wait for the browser connection confirmation (default 75, range 15-180)",
                     "default": 75,
                 },
             },
@@ -323,7 +323,7 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "colab_status",
-        "description": "[浏览器模式] 查看官方 colab-mcp 子进程状态、浏览器 Colab 会话是否已连接，以及当前已解锁的工具名称列表。",
+        "description": "[Browser mode] Show the official colab-mcp subprocess state, whether a browser Colab session is connected, and the list of currently unlocked tool names.",
         "inputSchema": {
             "type": "object",
             "properties": {},
@@ -332,8 +332,8 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_list_tools",
         "description": (
-            "[浏览器模式] 实时查询官方 colab-mcp 当前可用的全部上游工具及其完整参数 Schema"
-            "（当宿主客户端不支持 notifications/tools/list_changed 自动刷新工具列表时使用）。"
+            "[Browser mode] Query all upstream tools currently available from the official colab-mcp and their full parameter schemas "
+            "(use when the host client does not support notifications/tools/list_changed to auto-refresh the tool list)."
         ),
         "inputSchema": {
             "type": "object",
@@ -343,23 +343,23 @@ BRIDGE_TOOLS: list[dict[str, Any]] = [
     {
         "name": "colab_call_tool",
         "description": (
-            "[浏览器模式] 调用官方 colab-mcp 已解锁的任意上游 Notebook 工具（例如 add_code_cell、run_code_cell、"
-            "get_cells、update_cell、delete_cell 等）。若尚未连接，请先调用 colab_connect。"
+            "[Browser mode] Call any unlocked upstream Notebook tool from the official colab-mcp (e.g. add_code_cell, run_code_cell, "
+            "get_cells, update_cell, delete_cell). If not yet connected, call colab_connect first."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "上游 Colab 工具名（从 colab_connect 或 colab_list_tools 获取）",
+                    "description": "Upstream Colab tool name (from colab_connect or colab_list_tools)",
                 },
                 "arguments": {
                     "type": "object",
-                    "description": "传给该上游工具的参数对象（默认空对象 {}）",
+                    "description": "Argument object passed to that upstream tool (default empty object {})",
                 },
                 "timeout_sec": {
                     "type": "integer",
-                    "description": "单次工具调用超时秒数（默认 300，范围 5-1800）",
+                    "description": "Timeout in seconds for a single tool call (default 300, range 5-1800)",
                     "default": 300,
                 },
             },
@@ -463,16 +463,16 @@ def _looks_like_auth_needed(text: str) -> bool:
 def _auth_recovery_hint(auth_mode: str) -> str:
     if auth_mode == "adc":
         return (
-            "尚未检测到有效的 Google ADC 凭据。请在终端运行一次：\n"
+            "No valid Google ADC credentials detected. Run this once in a terminal:\n"
             "gcloud auth application-default login "
             "--scopes=openid,https://www.googleapis.com/auth/cloud-platform,"
             "https://www.googleapis.com/auth/userinfo.email,"
             "https://www.googleapis.com/auth/colaboratory"
         )
     return (
-        "尚未完成 Colab 无头 CLI 一次性登录授权。请在终端运行一次 `colab whoami`，"
-        "打开终端打印的 Google 授权链接登录账号并将授权码粘贴回终端；"
-        "Token 写入系统钥匙串后，之后即可永久无头后台运行。"
+        "One-time Colab headless CLI login is not complete. Run `colab whoami` once in a terminal, "
+        "open the Google authorization link printed there to sign in, and paste the authorization code back into the terminal; "
+        "after the token is written to the system keychain, headless background runs work permanently."
     )
 
 
@@ -579,12 +579,12 @@ class ColabMCPBridge:
                 if self._proc is proc:
                     self._started = False
             rc = proc.poll()
-            self._fail_all_pending(f"上游 colab-mcp 进程已退出 (exit={rc})")
+            self._fail_all_pending(f"upstream colab-mcp process exited (exit={rc})")
 
     def _send_upstream_raw(self, payload: dict[str, Any]) -> None:
         proc = self._proc
         if proc is None or proc.stdin is None or proc.poll() is not None:
-            raise RuntimeError("上游 colab-mcp 未运行")
+            raise RuntimeError("upstream colab-mcp is not running")
         line = json.dumps(payload, ensure_ascii=False) + "\n"
         with self._upstream_write_lock:
             proc.stdin.write(line)
@@ -606,12 +606,12 @@ class ColabMCPBridge:
         except Exception as exc:
             with self._pending_lock:
                 self._pending.pop(rpc_id, None)
-            raise RuntimeError(f"发送上游请求失败 ({method}): {exc}") from exc
+            raise RuntimeError(f"Failed to send upstream request ({method}): {exc}") from exc
 
         if not slot.event.wait(timeout=timeout_sec):
             with self._pending_lock:
                 self._pending.pop(rpc_id, None)
-            raise TimeoutError(f"等待上游 colab-mcp 响应超时（{method}，>{timeout_sec:.0f}s）")
+            raise TimeoutError(f"Timed out waiting for the upstream colab-mcp response (method {method}, >{timeout_sec:.0f}s)")
 
         if slot.error is not None:
             raise RuntimeError(slot.error)
@@ -633,8 +633,8 @@ class ColabMCPBridge:
             exe = self.upstream_cmd[0]
             if "/" in exe and not Path(exe).exists():
                 self._last_start_error = (
-                    f"未找到官方 colab-mcp 可执行文件：{exe}。"
-                    "请先运行 bash setup-colab.sh 完成安装。"
+                    f"Official colab-mcp executable not found: {exe}. "
+                    "Run bash setup-colab.sh to install it first."
                 )
                 return False, self._last_start_error
 
@@ -650,8 +650,8 @@ class ColabMCPBridge:
                 )
             except OSError as exc:
                 self._last_start_error = (
-                    f"启动官方 colab-mcp 失败 ({' '.join(self.upstream_cmd)}): {exc}。"
-                    "请运行 bash setup-colab.sh 重新安装。"
+                    f"Failed to start the official colab-mcp ({' '.join(self.upstream_cmd)}): {exc}. "
+                    "Run bash setup-colab.sh to reinstall."
                 )
                 return False, self._last_start_error
 
@@ -671,7 +671,7 @@ class ColabMCPBridge:
                 timeout_sec=timeout_sec,
             )
             if "error" in init_resp:
-                raise RuntimeError(f"上游 initialize 失败: {init_resp['error']}")
+                raise RuntimeError(f"upstream initialize failed: {init_resp['error']}")
             self._send_upstream_raw({"jsonrpc": "2.0", "method": "notifications/initialized"})
             with self._lifecycle_lock:
                 self._started = True
@@ -683,7 +683,7 @@ class ColabMCPBridge:
             return True, ""
         except Exception as exc:
             tail = " | ".join(list(self._stderr_tail)[-5:])
-            err = f"初始化官方 colab-mcp 失败: {exc}" + (f" (stderr: {tail})" if tail else "")
+            err = f"failed to initialize the official colab-mcp: {exc}" + (f" (stderr: {tail})" if tail else "")
             with self._lifecycle_lock:
                 self._last_start_error = err
                 self._cleanup_proc_locked()
@@ -738,11 +738,11 @@ class ColabMCPBridge:
         gpu = str(args.get("gpu") or "").strip().upper()
         tpu = str(args.get("tpu") or "").strip().upper()
         if gpu and tpu:
-            return "", "", "参数 gpu 与 tpu 互斥，不能同时指定。"
+            return "", "", "The gpu and tpu parameters are mutually exclusive; specify only one."
         if gpu and gpu not in VALID_GPUS:
-            return "", "", f"不支持的 gpu 型号：{gpu}（允许值：{', '.join(sorted(VALID_GPUS))}）。"
+            return "", "", f"Unsupported gpu model: {gpu} (allowed values: {', '.join(sorted(VALID_GPUS))})."
         if tpu and tpu not in VALID_TPUS:
-            return "", "", f"不支持的 tpu 型号：{tpu}（允许值：{', '.join(sorted(VALID_TPUS))}）。"
+            return "", "", f"Unsupported tpu model: {tpu} (allowed values: {', '.join(sorted(VALID_TPUS))})."
         return gpu, tpu, None
 
     @staticmethod
@@ -765,7 +765,7 @@ class ColabMCPBridge:
                 "ok": False,
                 "exit_code": 127,
                 "stdout": "",
-                "stderr": f"未找到官方 google-colab-cli 可执行文件：{self.cli_cmd[-1]}。请运行 bash setup-colab.sh 安装。",
+                "stderr": f"Official google-colab-cli executable not found: {self.cli_cmd[-1]}. Run bash setup-colab.sh to install it.",
                 "auth_required": False,
             }
 
@@ -798,7 +798,7 @@ class ColabMCPBridge:
                 "ok": False,
                 "exit_code": 124,
                 "stdout": stdout,
-                "stderr": f"执行超时（>{timeout_sec:.0f}s）" + (f"：{stderr}" if stderr else ""),
+                "stderr": f"execution timed out (>{timeout_sec:.0f}s)" + (f": {stderr}" if stderr else ""),
                 "auth_required": False,
             }
         except OSError as exc:
@@ -806,7 +806,7 @@ class ColabMCPBridge:
                 "ok": False,
                 "exit_code": 126,
                 "stdout": "",
-                "stderr": f"调用 colab CLI 失败：{exc}",
+                "stderr": f"Failed to call colab CLI: {exc}",
                 "auth_required": False,
             }
 
@@ -842,7 +842,7 @@ class ColabMCPBridge:
                 "cli_cmd": self.cli_cmd,
                 "auth_mode": auth_mode,
                 "authenticated": False,
-                "error": "未安装官方 google-colab-cli，请运行 bash setup-colab.sh 完成安装。",
+                "error": "The official google-colab-cli is not installed; run bash setup-colab.sh to install it.",
             }
             return {"isError": True, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
 
@@ -880,9 +880,9 @@ class ColabMCPBridge:
         code = args.get("code")
         script_path_raw = str(args.get("script_path") or "").strip()
         if (code is None or str(code) == "") and not script_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "colab_gpu_run 必须提供 code 或 script_path 之一。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "colab_gpu_run requires either code or script_path."}]}
         if code and script_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "code 与 script_path 只需提供一个。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Provide only one of code or script_path."}]}
 
         gpu, tpu, accel_err = self._validate_accelerator(args)
         if accel_err:
@@ -917,7 +917,7 @@ class ColabMCPBridge:
             if script_path_raw:
                 script_p = Path(script_path_raw).expanduser()
                 if not script_p.is_file():
-                    return {"isError": True, "content": [{"type": "text", "text": f"本地脚本不存在：{script_p}"}]}
+                    return {"isError": True, "content": [{"type": "text", "text": f"Local script not found: {script_p}"}]}
                 target_script = str(script_p)
             else:
                 fd, tmp_name = tempfile.mkstemp(prefix="geminidock-colab-", suffix=".py")
@@ -951,7 +951,7 @@ class ColabMCPBridge:
         auth_mode = self._resolve_auth_mode(args)
         session = str(args.get("session") or "").strip()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "缺少必填参数 session（建议传入简短名称如 gpu1）。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session (use a short name such as gpu1)."}]}
         gpu, tpu, accel_err = self._validate_accelerator(args)
         if accel_err:
             return {"isError": True, "content": [{"type": "text", "text": accel_err}]}
@@ -968,20 +968,20 @@ class ColabMCPBridge:
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=timeout_sec)
         extra: dict[str, Any] = {"session": session, "accelerator": gpu or tpu or "CPU"}
         if not res["ok"] and ("400" in res["stderr"] or "400" in res["stdout"]) and (gpu or tpu):
-            extra["hint"] = f"账号当前可能未开通 {gpu or tpu} 配额，可改用 gpu='T4' 或省略 gpu 参数使用 CPU。"
+            extra["hint"] = f"The account may not have {gpu or tpu} quota enabled; use gpu='T4' or omit gpu to use CPU."
         return self._format_cli_tool_result(res, auth_mode=auth_mode, extra=extra)
 
     def _handle_colab_session_exec(self, args: dict[str, Any]) -> dict[str, Any]:
         auth_mode = self._resolve_auth_mode(args)
         session = str(args.get("session") or "").strip()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "缺少必填参数 session。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session."}]}
         code = args.get("code")
         file_path_raw = str(args.get("file_path") or "").strip()
         if (code is None or str(code) == "") and not file_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "colab_session_exec 必须提供 code 或 file_path 之一。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "colab_session_exec requires either code or file_path."}]}
         if code and file_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "code 与 file_path 只需提供一个。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Provide only one of code or file_path."}]}
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=600.0, min_sec=15.0, max_sec=3600.0)
         subargs = ["exec", "-s", session, "--timeout", str(int(timeout_sec))]
@@ -989,7 +989,7 @@ class ColabMCPBridge:
         if file_path_raw:
             fp = Path(file_path_raw).expanduser()
             if not fp.is_file():
-                return {"isError": True, "content": [{"type": "text", "text": f"本地文件不存在：{fp}"}]}
+                return {"isError": True, "content": [{"type": "text", "text": f"Local file not found: {fp}"}]}
             subargs.extend(["-f", str(fp)])
         else:
             stdin_text = str(code)
@@ -1013,7 +1013,7 @@ class ColabMCPBridge:
         stop_all = bool(args.get("all", False))
         session = str(args.get("session") or "").strip()
         if not stop_all and not session:
-            return {"isError": True, "content": [{"type": "text", "text": "请提供 session 名称，或传 all=true 停止全部活跃会话。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Provide a session name, or pass all=true to stop all active sessions."}]}
         subargs = ["stop", "--all"] if stop_all else ["stop", "-s", session]
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=60.0)
         return self._format_cli_tool_result(res, auth_mode=auth_mode, extra={"session": session, "all": stop_all})
@@ -1023,9 +1023,9 @@ class ColabMCPBridge:
         session = str(args.get("session") or "").strip()
         action = str(args.get("action") or "").strip().lower()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "缺少必填参数 session。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session."}]}
         if action not in ("ls", "upload", "download", "rm", "install"):
-            return {"isError": True, "content": [{"type": "text", "text": f"不支持的 action：{action}（支持 ls/upload/download/rm/install）。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Unsupported action: {action} (supported: ls/upload/download/rm/install)."}]}
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=300.0, min_sec=15.0, max_sec=1800.0)
         local_path = str(args.get("local_path") or "").strip()
@@ -1037,23 +1037,23 @@ class ColabMCPBridge:
                 subargs.append(remote_path)
         elif action == "upload":
             if not local_path or not remote_path:
-                return {"isError": True, "content": [{"type": "text", "text": "upload 必须提供 local_path 与 remote_path。"}]}
+                return {"isError": True, "content": [{"type": "text", "text": "upload requires local_path and remote_path."}]}
             lp = Path(local_path).expanduser()
             if not lp.is_file():
-                return {"isError": True, "content": [{"type": "text", "text": f"本地待上传文件不存在：{lp}"}]}
+                return {"isError": True, "content": [{"type": "text", "text": f"Local file to upload not found: {lp}"}]}
             subargs = ["upload", "-s", session, str(lp), remote_path]
         elif action == "download":
             if not remote_path or not local_path:
-                return {"isError": True, "content": [{"type": "text", "text": "download 必须提供 remote_path 与 local_path。"}]}
+                return {"isError": True, "content": [{"type": "text", "text": "download requires remote_path and local_path."}]}
             subargs = ["download", "-s", session, remote_path, str(Path(local_path).expanduser())]
         elif action == "rm":
             if not remote_path:
-                return {"isError": True, "content": [{"type": "text", "text": "rm 必须提供 remote_path。"}]}
+                return {"isError": True, "content": [{"type": "text", "text": "rm requires remote_path."}]}
             subargs = ["rm", "-s", session, remote_path]
         else:  # install
             pkgs = args.get("packages")
             if not isinstance(pkgs, list) or not [str(p).strip() for p in pkgs if str(p).strip()]:
-                return {"isError": True, "content": [{"type": "text", "text": "install 必须提供非空 packages 列表。"}]}
+                return {"isError": True, "content": [{"type": "text", "text": "install requires a non-empty packages list."}]}
             subargs = ["install", "-s", session] + [str(p).strip() for p in pkgs if str(p).strip()]
 
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=timeout_sec)
@@ -1066,7 +1066,7 @@ class ColabMCPBridge:
     def _refresh_upstream_tools(self, timeout_sec: float = 8.0) -> list[dict[str, Any]]:
         resp = self._rpc_upstream("tools/list", {}, timeout_sec=timeout_sec)
         if "error" in resp:
-            raise RuntimeError(f"上游 tools/list 失败: {resp['error']}")
+            raise RuntimeError(f"upstream tools/list failed: {resp['error']}")
         tools = (resp.get("result") or {}).get("tools") or []
         if isinstance(tools, list):
             self._cached_upstream_tools = [t for t in tools if isinstance(t, dict) and t.get("name")]
@@ -1133,16 +1133,16 @@ class ColabMCPBridge:
         try:
             upstream_tools = self._refresh_upstream_tools(timeout_sec=10.0)
         except Exception as exc:
-            return {"isError": True, "content": [{"type": "text", "text": f"获取 Colab 工具列表失败: {exc}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Failed to get the Colab tool list: {exc}"}]}
         unlocked = self._unlocked_tools_from(upstream_tools)
         payload = {
             "connected": len(unlocked) > 0,
             "unlocked_tool_count": len(unlocked),
             "tools": [self._summarize_tool(t) for t in upstream_tools],
             "hint": (
-                "已连接 Colab 浏览器会话，可使用 colab_call_tool(name=..., arguments=...) 调用上述任意工具。"
+                "Colab browser session connected; call any of the above tools with colab_call_tool(name=..., arguments=...)."
                 if unlocked
-                else "当前尚未连接 Colab 浏览器会话；如只需无头跑 GPU 脚本请优先用 colab_gpu_run，如需编辑网页 Notebook 请调用 colab_connect。"
+                else "No Colab browser session is connected yet; for headless GPU scripts prefer colab_gpu_run, and to edit a web Notebook call colab_connect."
             ),
         }
         return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
@@ -1162,10 +1162,10 @@ class ColabMCPBridge:
                 timeout_sec=timeout_sec,
             )
         except Exception as exc:
-            return {"isError": True, "content": [{"type": "text", "text": f"连接 Colab 失败: {exc}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Failed to connect to Colab: {exc}"}]}
 
         if "error" in resp:
-            return {"isError": True, "content": [{"type": "text", "text": f"open_colab_browser_connection 返回错误: {resp['error']}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"open_colab_browser_connection returned an error: {resp['error']}"}]}
 
         call_result = resp.get("result") or {}
         self._list_changed_event.wait(timeout=1.0)
@@ -1187,10 +1187,10 @@ class ColabMCPBridge:
         payload = {
             "connected": connected,
             "message": (
-                f"已连接浏览器中的 Google Colab 会话，共解锁 {len(unlocked)} 个 Notebook 工具。"
-                "可直接用 colab_call_tool(name=..., arguments=...) 调用。"
+                f"Connected the Google Colab session in the browser; unlocked {len(unlocked)} Notebook tools. "
+                "Call them directly with colab_call_tool(name=..., arguments=...)."
                 if connected
-                else "未能在超时时间内完成 Colab 浏览器连接。请在刚打开的 Colab 标签页中登录 Google 账号并点击允许连接，然后重新调用 colab_connect。"
+                else "Could not complete the Colab browser connection before the timeout. In the Colab tab that just opened, sign in to your Google account and click allow, then call colab_connect again."
             ),
             "unlocked_tool_count": len(unlocked),
             "tools": [self._summarize_tool(t) for t in unlocked],
@@ -1203,15 +1203,15 @@ class ColabMCPBridge:
     def _handle_colab_call_tool(self, args: dict[str, Any]) -> dict[str, Any]:
         tool_name = str(args.get("name") or "").strip()
         if not tool_name:
-            return {"isError": True, "content": [{"type": "text", "text": "缺少必填参数 name（上游 Colab 工具名）。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter name (upstream Colab tool name)."}]}
         if tool_name in BRIDGE_TOOL_NAMES:
-            return {"isError": True, "content": [{"type": "text", "text": f"不能通过 colab_call_tool 递归调用桥接工具 {tool_name}。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Cannot recursively call the bridge tool {tool_name} via colab_call_tool."}]}
 
         tool_args = args.get("arguments")
         if tool_args is None:
             tool_args = {}
         if not isinstance(tool_args, dict):
-            return {"isError": True, "content": [{"type": "text", "text": "参数 arguments 必须是 JSON 对象。"}]}
+            return {"isError": True, "content": [{"type": "text", "text": "The arguments parameter must be a JSON object."}]}
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=300.0, min_sec=5.0, max_sec=1800.0)
         return self._forward_upstream_tool(tool_name, tool_args, timeout_sec=timeout_sec)
@@ -1227,7 +1227,7 @@ class ColabMCPBridge:
                 timeout_sec=timeout_sec,
             )
         except Exception as exc:
-            return {"isError": True, "content": [{"type": "text", "text": f"调用上游工具 {tool_name} 失败: {exc}"}]}
+            return {"isError": True, "content": [{"type": "text", "text": f"Failed to call upstream tool {tool_name}: {exc}"}]}
 
         if "error" in resp:
             err_msg = resp["error"].get("message") if isinstance(resp["error"], dict) else str(resp["error"])
@@ -1237,8 +1237,8 @@ class ColabMCPBridge:
                     {
                         "type": "text",
                         "text": (
-                            f"调用上游工具 {tool_name} 失败：{err_msg}\n"
-                            "提示：若尚未连接浏览器或标签页已断开，请先调用 colab_connect，再用 colab_list_tools 确认可用工具名。"
+                            f"Failed to call upstream tool {tool_name}: {err_msg}\n"
+                            "Hint: if the browser is not connected or the tab has closed, call colab_connect first, then use colab_list_tools to confirm available tool names."
                         ),
                     }
                 ],

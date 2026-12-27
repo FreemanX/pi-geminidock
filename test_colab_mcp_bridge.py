@@ -280,7 +280,7 @@ class TestColabMCPBridge(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_non_object_json_gets_invalid_request_and_server_survives(self) -> None:
-        """stdin 收到非对象 JSON 时回 -32600 而不是崩溃，且后续合法请求仍能响应。"""
+        """A non-object JSON payload on stdin gets -32600 instead of a crash, and later valid requests still work."""
         client = _BridgeClient(str(self.fake_upstream), str(self.fake_cli))
         try:
             assert client.proc.stdin is not None and client.proc.stdout is not None
@@ -363,7 +363,7 @@ class TestColabMCPBridge(unittest.TestCase):
 
             rec = client.rpc(8, "tools/call", {"name": "colab_call_tool", "arguments": {"name": "colab_gpu_run"}})
             self.assertTrue(rec["result"]["isError"])
-            self.assertIn("递归", rec["result"]["content"][0]["text"])
+            self.assertIn("recursively", rec["result"]["content"][0]["text"])
         finally:
             client.close()
 
@@ -412,7 +412,7 @@ class TestColabMCPBridge(unittest.TestCase):
             # 3. Invalid GPU rejected before calling CLI (blocks silent A100 fallback)
             bad_gpu = client.rpc(4, "tools/call", {"name": "colab_gpu_run", "arguments": {"code": "print(1)", "gpu": "RTX9999"}})
             self.assertTrue(bad_gpu["result"]["isError"])
-            self.assertIn("不支持的 gpu", bad_gpu["result"]["content"][0]["text"])
+            self.assertIn("Unsupported gpu", bad_gpu["result"]["content"][0]["text"])
 
             # 4. Persistent session new -> exec -> file ops -> stop
             new_r = client.rpc(5, "tools/call", {"name": "colab_session_new", "arguments": {"session": "gpu1", "gpu": "L4", "high_mem": True}})
