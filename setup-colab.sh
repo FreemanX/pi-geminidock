@@ -125,7 +125,7 @@ guard_deletable_dir() {
   fi
   local marker
   for marker in "$@"; do
-    if [[ -e "$resolved/${marker}" ]]; then
+    if [[ -f "$resolved/${marker}" ]]; then
       return 0
     fi
   done
