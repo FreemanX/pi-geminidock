@@ -113,6 +113,42 @@ class McpServerTests(unittest.TestCase):
         self.assertTrue({"conv_id", "dir", "text", "timeout", "timeout_min", "model", "background", "wait_seconds"}.issubset(tools["followup"]))
         self.assertTrue({"all", "task_id"}.issubset(tools["status"]))
 
+    def test_non_object_json_gets_invalid_request_and_server_survives(self) -> None:
+        """stdin 收到非对象 JSON（数组/数字/字符串/null）时回 -32600 而不是崩溃，且后续合法请求仍能响应。"""
+        mcp_script = Path(__file__).resolve().parent / "mcp_server.py"
+        proc = subprocess.Popen(
+            [sys.executable, str(mcp_script)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=os.environ.copy(),
+        )
+        try:
+            assert proc.stdin is not None and proc.stdout is not None
+            req_id = 100
+            for payload in ("[]", "42", '"x"', "null"):
+                proc.stdin.write(payload + "\n")
+                proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "method": "tools/list", "params": {}}) + "\n")
+                proc.stdin.flush()
+                err = json.loads(proc.stdout.readline())
+                self.assertEqual(err.get("error", {}).get("code"), -32600, (payload, err))
+                self.assertIsNone(err.get("id"), (payload, err))
+                ok = json.loads(proc.stdout.readline())
+                self.assertEqual(ok.get("id"), req_id, (payload, ok))
+                self.assertIn("tools", ok.get("result", {}), (payload, ok))
+                req_id += 1
+        finally:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            proc.wait(timeout=5)
+            for stream in (proc.stdout, proc.stderr):
+                if stream:
+                    stream.close()
+
     def test_sync_fast_task_returns_done(self) -> None:
         res = mcp_server._run_dispatch(str(self.tmp), "FAST_TASK", 5, wait_seconds=5)
         self.assertFalse(res.get("isError"))
@@ -155,6 +191,32 @@ class McpServerTests(unittest.TestCase):
     def test_status_missing_task_id_returns_error(self) -> None:
         res = mcp_server._run_status(task_id="non-existent-task-id")
         self.assertTrue(res.get("isError"))
+
+    def test_status_rejects_path_traversal_task_id(self) -> None:
+        """status(task_id) 只接受 ^[A-Za-z0-9_-]+$，带路径穿越的 id 必须报无效 id 且不泄露任何文件内容。"""
+        secret = self.tmp / "secret.txt"
+        secret.write_text("TOP_SECRET_CONTENT", encoding="utf-8")
+        # tasks 目录为 <state>/tasks，../../evil.json 落在 <tmp>/evil.json，即 tasks 目录之外
+        evil = self.tmp / "evil.json"
+        evil.write_text(
+            json.dumps({"task_id": "evil", "status": "done", "result_path": str(secret)}),
+            encoding="utf-8",
+        )
+        res = mcp_server._run_status(task_id="../../evil")
+        self.assertTrue(res.get("isError"), res)
+        text = res["content"][0]["text"]
+        self.assertNotIn("TOP_SECRET_CONTENT", text, text)
+        self.assertIn("../../evil", text)
+
+        valid = self.state_dir / "tasks" / "T-valid.json"
+        valid.write_text(
+            json.dumps({"task_id": "T-valid", "status": "done", "result_path": ""}),
+            encoding="utf-8",
+        )
+        res_ok = mcp_server._run_status(task_id="T-valid")
+        self.assertFalse(res_ok.get("isError"), res_ok)
+        data = json.loads(res_ok["content"][0]["text"])
+        self.assertEqual(data["task_id"], "T-valid")
 
     def test_model_and_timeout_min_and_stderr_isolation(self) -> None:
         resp = mcp_server.handle_request(

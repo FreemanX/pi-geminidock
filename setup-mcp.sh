@@ -66,6 +66,47 @@ if [[ -z "$PYTHON_BIN" ]]; then
   exit 1
 fi
 
+# 删除前的安全护栏：空路径、非绝对路径、根目录、HOME 及其父目录、无标记目录一律拒绝。
+# 用法: guard_deletable_dir <目标目录> <标记文件>...
+guard_deletable_dir() {
+  local target="$1"
+  shift
+  if [[ -z "$target" ]]; then
+    echo "错误：拒绝删除空路径" >&2
+    return 1
+  fi
+  if [[ "$target" != /* ]]; then
+    echo "错误：拒绝删除非绝对路径：${target}" >&2
+    return 1
+  fi
+  local resolved
+  if ! resolved="$(cd "$target" 2>/dev/null && pwd -P)"; then
+    if [[ ! -d "$target" ]]; then
+      return 0
+    fi
+    echo "错误：无法解析目录路径：${target}" >&2
+    return 1
+  fi
+  if [[ "$resolved" == "/" ]]; then
+    echo "错误：拒绝删除根目录 /" >&2
+    return 1
+  fi
+  local home_resolved
+  home_resolved="$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")"
+  if [[ "$resolved" == "$home_resolved" || "$home_resolved" == "$resolved/"* ]]; then
+    echo "错误：拒绝删除 HOME 目录或其父目录：${target}" >&2
+    return 1
+  fi
+  local marker
+  for marker in "$@"; do
+    if [[ -e "$resolved/${marker}" ]]; then
+      return 0
+    fi
+  done
+  echo "错误：目录不含预期标记文件，拒绝删除：${target}" >&2
+  return 1
+}
+
 if [[ "$UNINSTALL" -eq 1 ]]; then
   echo "=== 卸载 desktop-commander MCP 网关 ==="
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -76,6 +117,9 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   fi
   launchctl bootout "gui/$(id -u)/$PLIST_LABEL" 2>/dev/null || launchctl unload "$PLIST_PATH" 2>/dev/null || true
   rm -f "$PLIST_PATH"
+  if ! guard_deletable_dir "$MCP_DIR" "package.json"; then
+    exit 1
+  fi
   rm -rf "$MCP_DIR"
   if [[ -f "$MCP_CONFIG" ]]; then
     "$PYTHON_BIN" - "$MCP_CONFIG" <<'PY'

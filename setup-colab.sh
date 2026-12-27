@@ -92,6 +92,47 @@ resolve_uv() {
 PYTHON_BIN="$(resolve_python3)"
 MCP_PATH_ENV="$(dirname "${PYTHON_BIN}"):/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
+# 删除前的安全护栏：空路径、非绝对路径、根目录、HOME 及其父目录、无标记目录一律拒绝。
+# 用法: guard_deletable_dir <目标目录> <标记文件>...
+guard_deletable_dir() {
+  local target="$1"
+  shift
+  if [[ -z "$target" ]]; then
+    echo "错误：拒绝删除空路径" >&2
+    return 1
+  fi
+  if [[ "$target" != /* ]]; then
+    echo "错误：拒绝删除非绝对路径：${target}" >&2
+    return 1
+  fi
+  local resolved
+  if ! resolved="$(cd "$target" 2>/dev/null && pwd -P)"; then
+    if [[ ! -d "$target" ]]; then
+      return 0
+    fi
+    echo "错误：无法解析目录路径：${target}" >&2
+    return 1
+  fi
+  if [[ "$resolved" == "/" ]]; then
+    echo "错误：拒绝删除根目录 /" >&2
+    return 1
+  fi
+  local home_resolved
+  home_resolved="$(cd "$HOME" 2>/dev/null && pwd -P || printf '%s' "$HOME")"
+  if [[ "$resolved" == "$home_resolved" || "$home_resolved" == "$resolved/"* ]]; then
+    echo "错误：拒绝删除 HOME 目录或其父目录：${target}" >&2
+    return 1
+  fi
+  local marker
+  for marker in "$@"; do
+    if [[ -e "$resolved/${marker}" ]]; then
+      return 0
+    fi
+  done
+  echo "错误：目录不含预期标记文件，拒绝删除：${target}" >&2
+  return 1
+}
+
 if [[ "$UNINSTALL" -eq 1 ]]; then
   echo "=== 卸载 GeminiDock Colab GPU 扩展 (colab-mcp + google-colab-cli) ==="
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -109,9 +150,17 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
       rm -f "$CLI_LINK"
     fi
   fi
+  if ! guard_deletable_dir "$COLAB_DIR" "run-colab-mcp.sh"; then
+    exit 1
+  fi
   rm -rf "$COLAB_DIR"
   rm -f "$BRIDGE_DST"
-  rm -rf "$HOME/.agents/skills/colab-gpu" "$HOME/.codex/skills/colab-gpu" "$HOME/.claude/skills/colab-gpu"
+  for skill_dir in \
+    "$HOME/.agents/skills/colab-gpu" "$HOME/.codex/skills/colab-gpu" "$HOME/.claude/skills/colab-gpu"; do
+    if guard_deletable_dir "$skill_dir" "SKILL.md"; then
+      rm -rf "$skill_dir"
+    fi
+  done
 
   for jf in "$HOME/.gemini/config/mcp_config.json" "$HOME/.cursor/mcp.json"; do
     if [[ -f "$jf" ]]; then

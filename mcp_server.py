@@ -6,6 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -407,6 +408,8 @@ def _find_task_by_id(tid: str) -> dict:
 def _run_status(show_all: bool = False, task_id: str = "") -> dict:
     tid = (task_id or "").strip()
     if tid:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", tid):
+            return {"isError": True, "content": [{"type": "text", "text": f"无效的任务 ID：{tid}"}]}
         meta = _find_task_by_id(tid)
         if not meta:
             return {"isError": True, "content": [{"type": "text", "text": f"未找到任务记录：{tid}"}]}
@@ -551,6 +554,9 @@ def main() -> int:
                 req = json.loads(line)
             except json.JSONDecodeError as exc:
                 _emit_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}})
+                continue
+            if not isinstance(req, dict):
+                _emit_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected a JSON object"}})
                 continue
             method = req.get("method")
             if method == "tools/call":

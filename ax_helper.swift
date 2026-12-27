@@ -100,6 +100,8 @@ struct JSONResult: Codable {
     var press_fallback_selected: Bool?
     var stopped: Bool?
     var tool_allowed: String?
+    // sheet_dismiss_matched: self-test-dismiss-button 的输出字段，表示该按钮是否可按以关闭弹窗。
+    var sheet_dismiss_matched: Bool?
     var renamed: Bool?
     var conv_title: String?
     var model_tier: String?
@@ -1177,9 +1179,11 @@ func dismissStaleDialogs(_ axApp: AXUIElement) {
     if let mw = getMainWindow(axApp) {
         if let sheet = axFind(mw, maxDepth: 4, pred: { axString($0, kAXRoleAttribute) == "AXSheet" }) {
             if let cancelBtn = axFind(sheet, maxDepth: 6, pred: {
-                axString($0, "AXIdentifier") == "action-button-2" ||
-                axString($0, kAXDescriptionAttribute) == "取消" ||
-                axString($0, kAXDescriptionAttribute) == "Cancel"
+                isSheetDismissButton(
+                    id: axString($0, "AXIdentifier"),
+                    title: axString($0, kAXTitleAttribute),
+                    desc: axString($0, kAXDescriptionAttribute)
+                )
             }) {
                 axPress(cancelBtn)
                 _ = waitUntil(timeoutSec: 2.0) {
@@ -2099,8 +2103,15 @@ func handleAllowSheetIfPresent(_ axApp: AXUIElement, expectedBase: String) -> (o
                 return hasSelectedFolderChip(w, expectedName: expectedBase)
             }
         } else {
-            if let okAlertBtn = axFind(sheet, maxDepth: 6, pred: { axString($0, kAXRoleAttribute) == "AXButton" }) {
-                axPress(okAlertBtn)
+            if let dismissBtn = axFind(sheet, maxDepth: 6, pred: {
+                guard axString($0, kAXRoleAttribute) == "AXButton" else { return false }
+                return isSheetDismissButton(
+                    id: axString($0, "AXIdentifier"),
+                    title: axString($0, kAXTitleAttribute),
+                    desc: axString($0, kAXDescriptionAttribute)
+                )
+            }) {
+                axPress(dismissBtn)
             }
             return (false, "Gemini 拒绝挂载该文件夹：\(msg.isEmpty ? "未知弹窗提示" : msg)")
         }
@@ -2709,6 +2720,34 @@ if cmd == "self-test-allow-button" {
         code: 0,
         message: matched ? "matched" : "not_matched",
         tool_allowed: matched ? "matched" : nil
+    ))
+}
+
+if cmd == "self-test-dismiss-button" {
+    var btnId = ""
+    var btnTitle = ""
+    var btnDesc = ""
+    var i = 1
+    while i < args.count {
+        if args[i] == "--id", i + 1 < args.count {
+            btnId = args[i + 1]
+            i += 2
+        } else if args[i] == "--title", i + 1 < args.count {
+            btnTitle = args[i + 1]
+            i += 2
+        } else if args[i] == "--desc", i + 1 < args.count {
+            btnDesc = args[i + 1]
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    let matched = isSheetDismissButton(id: btnId, title: btnTitle, desc: btnDesc)
+    emitAndExit(JSONResult(
+        ok: true,
+        code: 0,
+        message: matched ? "matched" : "not_matched",
+        sheet_dismiss_matched: matched
     ))
 }
 
@@ -3614,6 +3653,16 @@ func isAllowConfirmationButton(id: String, title: String, desc: String) -> Bool 
         return true
     }
     return isAllowConfirmationButtonLabel(title) || isAllowConfirmationButtonLabel(desc)
+}
+
+// 弹窗关闭按钮的唯一判定规则：仅 action-button-2 或描述为取消/Cancel 的按钮可安全按下。
+// title 保留仅为与 self-test-dismiss-button 参数对齐，判定不看 title。
+func isSheetDismissButton(id: String, title: String, desc: String) -> Bool {
+    if id == "action-button-2" {
+        return true
+    }
+    let d = desc.trimmingCharacters(in: .whitespacesAndNewlines)
+    return d == "取消" || d == "Cancel"
 }
 
 func allowToolConfirmation(_ window: AXUIElement) -> String? {

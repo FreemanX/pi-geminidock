@@ -1346,6 +1346,9 @@ def main() -> int:
                 except json.JSONDecodeError as exc:
                     bridge._emit_client({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}})
                     continue
+                if not isinstance(req, dict):
+                    bridge._emit_client({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected a JSON object"}})
+                    continue
                 if req.get("method") == "tools/call":
                     pool.submit(_dispatch_worker, req)
                 else:

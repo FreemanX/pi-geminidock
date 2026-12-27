@@ -279,6 +279,26 @@ class TestColabMCPBridge(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmpdir.cleanup()
 
+    def test_non_object_json_gets_invalid_request_and_server_survives(self) -> None:
+        """stdin 收到非对象 JSON 时回 -32600 而不是崩溃，且后续合法请求仍能响应。"""
+        client = _BridgeClient(str(self.fake_upstream), str(self.fake_cli))
+        try:
+            assert client.proc.stdin is not None and client.proc.stdout is not None
+            req_id = 100
+            for payload in ("[]", "42", '"x"', "null"):
+                client.proc.stdin.write(payload + "\n")
+                client.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "method": "tools/list", "params": {}}) + "\n")
+                client.proc.stdin.flush()
+                err = json.loads(client.proc.stdout.readline())
+                self.assertEqual(err.get("error", {}).get("code"), -32600, (payload, err))
+                self.assertIsNone(err.get("id"), (payload, err))
+                ok = json.loads(client.proc.stdout.readline())
+                self.assertEqual(ok.get("id"), req_id, (payload, ok))
+                self.assertIn("tools", ok.get("result", {}), (payload, ok))
+                req_id += 1
+        finally:
+            client.close()
+
     def test_full_connect_unlock_and_dual_call_paths(self) -> None:
         client = _BridgeClient(str(self.fake_upstream), str(self.fake_cli))
         try:

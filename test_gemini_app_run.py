@@ -3300,6 +3300,26 @@ function run(argv) {
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(json.loads(p.stdout).get("tool_allowed"), "matched", btn_id)
 
+    def test_ax_helper_dismiss_button_predicate(self):
+        """弹窗关闭按钮仅认 id=action-button-2 或描述 取消/Cancel；无标签或无关按钮不得视为可关闭。"""
+        helper_bin = CLI_BIN.parent / "gemini-ax-helper"
+        self.assertTrue(helper_bin.is_file(), f"缺少编译后的 {helper_bin}")
+
+        def matched(*extra_args):
+            p = subprocess.run([str(helper_bin), "self-test-dismiss-button", *extra_args],
+                               capture_output=True, text=True, timeout=5)
+            self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+            return json.loads(p.stdout).get("sheet_dismiss_matched") is True
+
+        self.assertTrue(matched("--id", "action-button-2"))
+        self.assertTrue(matched("--desc", "取消"))
+        self.assertTrue(matched("--desc", "Cancel"))
+        self.assertFalse(matched("--desc", "删除"))
+        self.assertFalse(matched("--desc", "Delete"))
+        # 旧行为会把 AXSheet 里第一个 AXButton 当作关闭按钮：无标签按钮不得再被视为可关闭。
+        self.assertFalse(matched())
+        self.assertFalse(matched("--id", "action-button-1"))
+
     def test_ax_helper_rename_context_menu_real_fixture(self):
         """基于真机 AXCell/AXMenu 夹具：同格内同 conv_id 菜单（即使 frame=0）可命中，且拒绝误命中其他会话的隐藏菜单。"""
         helper_bin = CLI_BIN.parent / "gemini-ax-helper"
@@ -3885,6 +3905,175 @@ function run(argv) {
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
         self.assertIn("原地运行", p.stdout)
+
+    def test_uninstall_refuses_to_delete_home_dir(self):
+        """uninstall.sh 在 GEMINIDOCK_DIR 指向 HOME 时必须拒绝删除，且 HOME 与其中的文件保持不变。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-home-") as td:
+            fake_home = Path(td)
+            planted = fake_home / "keep-me.txt"
+            planted.write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(fake_home)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
+            self.assertTrue(planted.is_file(), "HOME 内文件不得被删除")
+
+    def test_setup_mcp_refuses_to_delete_home_dir(self):
+        """setup-mcp.sh --uninstall 在 GEMINI_APP_MCP_DIR 指向 HOME 时必须拒绝删除。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-mcp-") as td:
+            fake_home = Path(td)
+            planted = fake_home / "keep-me.txt"
+            planted.write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINI_APP_MCP_DIR"] = str(fake_home)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "setup-mcp.sh"), "--uninstall"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
+            self.assertTrue(planted.is_file(), "HOME 内文件不得被删除")
+
+    def test_uninstall_removes_install_dir_with_marker(self):
+        """uninstall.sh 对含 gemini-app-run 标记的合法安装目录应正常删除。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-ok-") as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            install_dir = Path(td) / "geminidock-install"
+            install_dir.mkdir()
+            (install_dir / "gemini-app-run").write_text("#!/bin/sh\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(install_dir)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertFalse(install_dir.exists(), "含标记的安装目录应被删除")
+
+    def test_uninstall_refuses_dir_without_marker(self):
+        """uninstall.sh 对不含 gemini-app-run 标记的目录应拒绝删除并保留内容。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-nomarker-") as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            install_dir = Path(td) / "not-an-install"
+            install_dir.mkdir()
+            planted = install_dir / "important.txt"
+            planted.write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(install_dir)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(install_dir.is_dir(), "无标记目录不得被删除")
+            self.assertTrue(planted.is_file(), "无标记目录内文件不得被删除")
+
+    def test_setup_colab_refuses_dir_without_marker(self):
+        """setup-colab.sh --uninstall 对不含 run-colab-mcp.sh 标记的 COLAB_DIR 应拒绝删除。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-colab-") as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            install_dir = Path(td) / "geminidock-install"
+            colab_dir = install_dir / "colab-mcp"
+            colab_dir.mkdir(parents=True)
+            planted = colab_dir / "important.txt"
+            planted.write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(install_dir)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "setup-colab.sh"), "--uninstall"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(colab_dir.is_dir(), "无标记目录不得被删除")
+            self.assertTrue(planted.is_file(), "无标记目录内文件不得被删除")
+
+    def test_uninstall_refuses_home_even_with_marker(self):
+        """uninstall.sh 即使 HOME 内含 gemini-app-run 标记，也必须因 HOME 护栏拒绝删除，标记不得放行。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-home-marker-") as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            (fake_home / "gemini-app-run").write_text("#!/bin/sh\n", encoding="utf-8")
+            (fake_home / "keep-me.txt").write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(fake_home)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
+            self.assertTrue((fake_home / "keep-me.txt").is_file(), "HOME 内文件不得被删除")
+            self.assertTrue((fake_home / "gemini-app-run").is_file(), "HOME 内标记文件不得被删除")
+
+    def test_setup_mcp_refuses_home_even_with_marker(self):
+        """setup-mcp.sh --uninstall 即使 HOME 内含 package.json 标记，也必须因 HOME 护栏拒绝删除。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-mcp-marker-") as td:
+            fake_home = Path(td) / "home"
+            fake_home.mkdir()
+            (fake_home / "package.json").write_text("{}", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINI_APP_MCP_DIR"] = str(fake_home)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "setup-mcp.sh"), "--uninstall"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
+            self.assertTrue((fake_home / "package.json").is_file(), "HOME 内标记文件不得被删除")
+
+    def test_uninstall_refuses_home_ancestor_with_marker(self):
+        """uninstall.sh 对 HOME 的父目录（即使含标记）也必须拒绝删除，仅靠标记不得放行。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-ancestor-marker-") as td:
+            root = Path(td)
+            fake_home = root / "home"
+            fake_home.mkdir()
+            (root / "gemini-app-run").write_text("#!/bin/sh\n", encoding="utf-8")
+            (root / "keep-me.txt").write_text("keep", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = str(root)
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(root.is_dir(), "HOME 父目录不得被删除")
+            self.assertTrue(fake_home.is_dir(), "HOME 目录不得被删除")
+            self.assertTrue((root / "keep-me.txt").is_file(), "父目录内文件不得被删除")
+
+    def test_uninstall_refuses_relative_path_with_marker(self):
+        """uninstall.sh 对相对路径（即使含标记）也必须拒绝删除。"""
+        with tempfile.TemporaryDirectory(prefix="gapp-guard-relative-marker-") as td:
+            root = Path(td)
+            fake_home = root / "home"
+            fake_home.mkdir()
+            rel = root / "relative-install"
+            rel.mkdir()
+            (rel / "gemini-app-run").write_text("#!/bin/sh\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(fake_home)
+            env["GEMINIDOCK_DIR"] = "relative-install"
+            p = subprocess.run(
+                ["bash", str(WORK_DIR / "uninstall.sh")],
+                env=env, capture_output=True, text=True, cwd=str(root),
+            )
+            self.assertNotEqual(p.returncode, 0, (p.stdout, p.stderr))
+            self.assertTrue(rel.is_dir(), "相对路径目录不得被删除")
+            self.assertTrue((rel / "gemini-app-run").is_file(), "相对路径目录内标记文件不得被删除")
 
     def test_native_helper_wake_transition_race_and_fail_safe(self):
         """原生 helper 唤醒状态机：入口严格 fail-safe、解盾过渡期瞬态 nil 防抖不误早退、明确真锁屏零延迟中止、持续 nil 超时 fail-safe 中止且保留权威诊断。"""
