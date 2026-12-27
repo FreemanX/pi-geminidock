@@ -589,7 +589,18 @@ class TestGeminiAppRunBackground(unittest.TestCase):
         self.brief = self.root / "task.md"
         self.brief.write_text("测试任务书\n", encoding="utf-8")
 
+        # 卸载类脚本会执行 launchctl bootout 操作真实 GUI 域；用桩命令隔离，
+        # 避免测试停掉本机真实运行的 MCP 网关服务。
+        self.stub_bin = self.root / "stub-bin"
+        self.stub_bin.mkdir()
+        stub = self.stub_bin / "launchctl"
+        stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        stub.chmod(0o755)
+        self._orig_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{self.stub_bin}:{self._orig_path}"
+
     def tearDown(self):
+        os.environ["PATH"] = self._orig_path
         self.tmp.cleanup()
 
     def _base_env(self, connected=None, extra=None):
