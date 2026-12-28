@@ -64,46 +64,46 @@ reading-intensive, provided Gemini's cwd allows it.* The boundary to state expli
 
 ## 3. Verified facts: the pi side
 
-### 3.1 The seam that makes workflow children pluggable
+### 3.1 Workflow children: what they inherit, and how a role gives them a tool
 
-`workflow-bg` has **no pluggable backend**. The runner class is hardcoded:
+- A child is spawned with `--no-extensions` plus only the resolved child extensions
+  (`runner.ts:189-190`), so it does **not** inherit the main session's extensions.
+- A role may load extensions: `runner.ts:209` pushes `-e <path>` for each entry in the
+  role's `extensions:` front matter; `resolveRoleExtension` (`roles.ts:49`) expands `~` and
+  resolves relative paths against the agent dir.
+- A role may allow tools: `runner.ts:198-204` pushes `--tools <list>` and force-adds the
+  structured-output tool when the call has a schema.
+- **Skills need no wiring at all.** `resolveChildResources` returns `skills: []` always
+  (`allowlist.ts:124-153`), and the runner passes no `--no-skills`, so pi's normal skill
+  discovery applies to children - including the Agent Skills location `~/.agents/skills/`
+  (`docs/skills.md:61`). A skill placed there is discovered by the main session **and** by
+  every workflow child.
+- Do **not** use `children.json` for either purpose: it is read from inside the package
+  (`allowlist.ts:118`) and is lost on package update.
+- Role files live in `<agentDir>/subagents/*.md` (front matter + body, read fresh on every
+  call; `roles.ts:3`). The main agent sees only name + description (`roles.ts:131`), so a new
+  role costs about one line of context. A role's `model`/`effort` are applied as defaults
+  when the call omits them (`withRolesPreamble`, `roles.ts`).
 
-- `packages/workflow-bg/extensions/workflow-bg/engine.ts:334` —
-  `const agent = new ChildRunner({ cwd, defaultModel, env: childEnv(spec.parentSessionFile) });`
+### 3.2 The pi extension API
 
-However, the child **binary** is overridable:
+- `pi.registerTool(defineTool({ name, description, parameters: Type.Object({...}), exposure, execute }))`
+  (`examples/extensions/hello.ts`).
+- `execute(toolCallId, params, signal, onUpdate, ctx)` - `signal` cancels, `onUpdate`
+  streams progress (`docs/extensions.md:1611-1618`).
+- **No documented tool timeout** in `settings.md` or `extensions.md`; UNVERIFIED that none
+  exists in practice. The user's `settings.json` sets none.
+- `pi.registerCommand(name, { description, getArgumentCompletions, handler(args, ctx) })`.
+- `pi.registerToolRenderer(resolver)` for custom result rendering.
+- Tool exposure (`docs/extensions.md`, "Tool Exposure"): `direct` (default; declared while
+  active), `model-only`, `codemode` (callable, not declared), `deferred` (found by
+  `tool_search`), `hidden`.
+- Events include `tool_call`, `tool_result`, `session_start`, `agent_settled`. Context
+  helpers include `ctx.ui.notify`, `ctx.cwd`, `ctx.hasUI`.
 
-- `packages/workflow-bg/extensions/workflow-bg/runtime/rpc-agent.ts:175` —
-  `this.piBinary = options.piBinary ?? env.PI_BIN ?? "pi";`
-  with the docstring *"Path to the pi binary. Defaults to `$PI_BIN`, then plain `pi`
-  resolved via PATH"*.
-- The env reaches it: `engine.ts:226` `childEnv()` is `{ ...process.env }` minus only
-  `TMUX`, `TMUX_PANE`, `WFBG_CHILD`, then sets `PI_CHILD_AGENT=1`.
-
-So setting `PI_BIN=<shim>` makes every workflow child spawn the shim. This is the
-intended seam; no workflow-bg patch is needed.
-
-### 3.2 The RPC surface a shim must speak
-
-The parent issues only **four** commands (grepped from `runtime/rpc-agent.ts`):
-`prompt` (`{ message: "Task: …" }`), `get_last_assistant_text`, `get_session_stats`,
-`abort`. It consumes `message_update`, `message_end`, `turn_end`, `agent_end`, and
-`response` records of the form
-`{ id, type: "response", command, success, data|error }`.
-
-Framing is JSONL on stdin/stdout: `docs/rpc.md`. The child's own runtime extension is
-tiny — `child-runtime.ts` is 41 lines and exports an empty `childRuntime()` plus a
-`killToolGroups()` helper — which confirms the protocol is implemented by pi itself via
-`--mode rpc`, not by workflow-bg.
-
-Arguments the runner passes to the child (`runner.ts` `buildArgs`): `--no-extensions`,
-`-e <resolved child extensions>`, `-e <CHILD_RUNTIME>`, `--skill <s>`, `--model`,
-`--session` (when a `sessionKey` is used), and, when a role applies:
-`--append-system-prompt <workspace>/role.md` (the role body, written to disk at
-`runner.ts:195-197`) and `--tools <allowlist>`.
-
-**UNVERIFIED:** the exact event shapes and ordering the parent tolerates. Reading is not
-running. This is the single largest unknown and must be de-risked first.
+**Obsolete from revision 1:** the `PI_BIN` child-binary seam and the child RPC event
+contract. Revision 2 uses a **tool**, not a child, so neither is needed. See the design
+document's section 14.
 
 ### 3.3 Role files
 
@@ -122,23 +122,7 @@ every call, so edits apply without `/reload`."*
 
 Existing roles: `code-search`, `coder`, `reviewer`, `test-drafter`, `test-runner`, `tester`.
 
-### 3.4 pi extension API (for the interactive half)
-
-- `pi.registerTool(defineTool({ name, description, parameters: Type.Object({...}),
-  promptSnippet, promptGuidelines, exposure, execute }))` — `examples/extensions/hello.ts`,
-  `dynamic-tools.ts`, `structured-output.ts`.
-- `pi.registerCommand(name, { description, getArgumentCompletions, handler(args, ctx) })`.
-- `pi.registerToolRenderer(resolver)` for custom result rendering.
-- Events include `tool_call`, `tool_result`, `session_start`, `agent_settled`.
-- `ctx.ui.notify(...)`, `ctx.ui.confirm(...)`, `ctx.cwd`, `ctx.hasUI`.
-- **Tool exposure** (`docs/extensions.md`, "Tool Exposure"):
-  `direct` (default; declared to the model while active), `model-only` (declared, never
-  callable), `codemode` (callable, listed in the `codemode` section, **not declared**),
-  `deferred` (like codemode, found by `tool_search`), `hidden`.
-- `namespace: { name, aliases, description, instructions }` — `instructions` is
-  **not listed in the prompt** and is fetched on demand by codemode scripts.
-
-### 3.5 Measured context costs (real live pi sessions, one "hi" turn each)
+### 3.4 Measured context costs (real live pi sessions, one "hi" turn each)
 
 Measured by pointing `--agent-dir` at throwaway config dirs. Baseline included the user's
 four pre-existing `~/.agents/skills/` entries, so absolute numbers are ~4.3 KB higher
@@ -272,8 +256,9 @@ Rule to design to: **Gemini writes, the main agent commits.**
 
 ## 6. Constraints
 
-- **Do not patch `workflow-bg`.** Use the `PI_BIN` seam. Artifacts must live out-of-tree so
-  they survive package updates.
+- **Do not patch `workflow-bg` or any installed package.** Gemini is a pi **tool**; a role
+  file gives a workflow child access to it, and a skill in `~/.agents/skills/` needs no
+  wiring. Artifacts must live out-of-tree so they survive package updates.
 - Follow the harness rules in `~/.pi/agent/AGENTS.md`, and the `coding-principles`,
   `test-writing` and `test-running` skills. Read them before proposing code.
 - Source files are ASCII-only except where the data requires otherwise (Chinese UI labels
@@ -292,7 +277,7 @@ Write the design to `docs/design-pi-subagent.md` in this worktree, and include:
 2. **Architecture** — the components, their responsibilities, and the seams between them.
    Justify why the seams are where they are.
 3. **Interfaces** — the core module's functions with signatures and failure modes; the
-   extension's tool schema; the shim's argument and RPC contract.
+   extension's tool schema; the CLI's `--json` contract.
 4. **The brief template**, with the §4.3 parser contract satisfied, and a test that pins it.
 5. **Isolation design** per §5.
 6. **Model selection** per §4.2 (runtime discovery, tier mapping, validation, fallback).
