@@ -97,6 +97,20 @@ gemini-app-run prepare-pool --dir <linked-parent> --count N
 Dispatch is also serialized behind one lock, so a wide fan-out is a queued fan-out: N calls
 dispatch in sequence, then run with as much concurrency as one GUI app provides.
 
+**The pool keeps at most 3 idle conversations per mount by default** (`MAX_IDLE_CONVS_PER_MOUNT`),
+and prunes extras on every write. `idle` is not the same as free: a used conversation stays
+reserved to its original owner for 2 hours before it returns. Raise the cap in the environment
+pi runs in, then provision again:
+
+```bash
+export GEMINI_APP_RUN_MAX_IDLE_PER_MOUNT=5
+```
+
+The cap exists for a reason: dispatch scans reuse candidates one at a time, and a large pool
+once held the dispatch lock for 30 minutes. Dispatch also checks at most 3 candidates, so extra
+slots buy concurrency for running tasks, not faster dispatch. The default of 3 is a good place
+to stay unless you need more than 3 tasks running in Gemini at once.
+
 Pool slots are real conversations in the Gemini sidebar and accumulate; the reuse engine leaves
 your own normal chats alone.
 
