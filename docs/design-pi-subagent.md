@@ -150,7 +150,7 @@ Do **not** use `children.json` for either: it is read from inside the package
 ### 3.1 Core (`gemini_core.py`)
 
 ```python
-def ensure_isolation(project_dir: Path) -> IsolationResult        # §5
+def ensure_isolation(project_dir: Path, *, tracked: bool = False) -> IsolationResult   # §5
 def build_brief(spec: TaskSpec) -> str                            # §4
 def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome
 def parse_result(result_path: Path, brief_path: Path, project_dir: Path) -> tuple[bool, list[str]]
@@ -184,6 +184,10 @@ class Outcome:
 `run` never raises for a Gemini-side failure; it returns an `Outcome` whose `status` and
 `message` come from `classify_exit`. It raises only for programmer error (missing required
 field).
+
+**As built, `ensure_isolation` takes one keyword-only argument** — `tracked=False`, needed by
+the `pi-gemini isolate --tracked` surface (§3.2, §5.1). The frozen one-argument call is
+unchanged, so a caller that ignores the flag is unaffected.
 
 ### 3.2 CLI (`pi-gemini`)
 

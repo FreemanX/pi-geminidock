@@ -290,11 +290,40 @@ async function scenarioFailures() {
 	check("non-JSON text explains the missing outcome", garbage.result.content[0]?.text?.includes("No JSON outcome"), garbage.result.content[0]?.text);
 }
 
+async function scenarioSkillDrift() {
+	console.log("\n6. Skill drift guard (the skill must not invent tool arguments):");
+	const skillPath = path.join(here, "..", "skills", "gemini", "SKILL.md");
+	check("the skill exists", fs.existsSync(skillPath), skillPath);
+	if (!fs.existsSync(skillPath)) return;
+	const skill = fs.readFileSync(skillPath, "utf8");
+
+	// Every schema parameter must be documented by the skill.
+	for (const name of Object.keys(gemini.parameters.properties)) {
+		check(`the skill names the ${name} parameter`, skill.includes(name));
+	}
+
+	// The skill must not name an argument the schema lacks. A backticked lowercase
+	// identifier (hyphens included) is the shape a parameter is written in, so anything
+	// outside the schema and the known non-parameter terms is a drift signal.
+	const known = new Set([
+		...Object.keys(gemini.parameters.properties),
+		"gemini",
+		"gemini-app-run",
+		"gh",
+		"ssh",
+		"curl",
+	]);
+	const mentioned = [...new Set([...skill.matchAll(/`([a-z][a-z0-9-]*)`/g)].map((match) => match[1]))];
+	const unknown = mentioned.filter((name) => !known.has(name));
+	check("the skill names no argument outside the schema", unknown.length === 0, unknown.join(","));
+}
+
 await scenarioMap();
 await scenarioError();
 await scenarioProgress();
 await scenarioAbort();
 await scenarioFailures();
+await scenarioSkillDrift();
 
 console.log(`\n${failures.length === 0 ? "ALL PASS" : `${failures.length} FAILURE(S)`}: ${failures.join(", ")}`);
 process.exit(failures.length === 0 ? 0 : 1);
