@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="./docs/assets/logo.svg" width="68" height="68" alt="GeminiDock Logo" />
+<p>
+  <img src="./docs/assets/logo.svg" width="68" height="68" alt="GeminiDock Logo" />
+  <img src="./docs/assets/pi-logo.svg" width="68" height="68" alt="pi Logo" />
+</p>
 
 # pi-geminidock
 
