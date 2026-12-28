@@ -277,20 +277,34 @@ def _session_store_path() -> Path:
 def _store_lock():
     """Serialize store changes across the pi-gemini processes of one session."""
     try:
-        path = state_dir() / SESSION_LOCK_NAME
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle = path.open("a+")
+        state_dir().mkdir(parents=True, exist_ok=True)
+        handle = (state_dir() / SESSION_LOCK_NAME).open("a+")
     except OSError:
         yield
         return
     try:
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        except OSError:
-            pass
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    except OSError:
+        # Unlocked, a write is still atomic (tmp + replace): it can lose one
+        # concurrent update, never corrupt the file.
+        handle.close()
+        yield
+        return
+    try:
         yield
     finally:
         handle.close()
+
+
+@contextlib.contextmanager
+def _session_edit(session_id: str):
+    """Locked read-modify-write of one session's chat list."""
+    with _store_lock():
+        sessions = _read_sessions()
+        chats = _session_entries(sessions, session_id)
+        yield chats
+        _set_session_entries(sessions, session_id, chats)
+        _write_sessions(sessions)
 
 
 def _read_sessions() -> dict:
@@ -303,20 +317,21 @@ def _read_sessions() -> dict:
     sessions = data.get("sessions")
     if isinstance(sessions, dict):
         return sessions
-    # Store written when a session could own only one chat.
-    legacy = data.get("chats")
-    if isinstance(legacy, dict):
-        migrated = {}
-        for sid, entry in legacy.items():
-            cid = str(entry.get("conv_id") or "") if isinstance(entry, dict) else ""
-            if cid:
-                migrated[str(sid)] = {
-                    "chats": [
-                        {"conv_id": cid, "updated": int(entry.get("updated") or 0), "busy_pid": 0}
-                    ]
-                }
-        return migrated
-    return {}
+    return _migrate_legacy_chats(data.get("chats"))
+
+
+def _migrate_legacy_chats(legacy) -> dict:
+    """Store written when a session could own only one chat."""
+    if not isinstance(legacy, dict):
+        return {}
+    migrated = {}
+    for sid, entry in legacy.items():
+        cid = str(entry.get("conv_id") or "") if isinstance(entry, dict) else ""
+        if not cid:
+            continue
+        updated = int(entry.get("updated") or 0)
+        migrated[str(sid)] = {"chats": [{"conv_id": cid, "updated": updated, "busy_pid": 0}]}
+    return migrated
 
 
 def _write_sessions(sessions: dict) -> None:
@@ -329,7 +344,7 @@ def _write_sessions(sessions: dict) -> None:
             json.dump({"sessions": sessions}, handle, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
     except OSError:
-        pass
+        return
 
 
 def _session_entries(sessions: dict, session_id: str) -> list:
@@ -377,79 +392,56 @@ def _pid_alive(pid) -> bool:
     return True
 
 
-def _entry_busy(entry: dict) -> bool:
-    """A live pi-gemini process is running a task in this chat."""
-    return _pid_alive(entry.get("busy_pid"))
+def _chat_entry(conv_id: str, busy_pid: int = 0) -> dict:
+    return {"conv_id": conv_id, "updated": int(time.time()), "busy_pid": int(busy_pid)}
 
 
 def remember_session_chat(session_id: str, conv_id: str) -> None:
     """Put this chat at the front of the session's list (most recent first)."""
-    sid = str(session_id or "")
-    cid = str(conv_id or "")
+    sid, cid = str(session_id or ""), str(conv_id or "")
     if not sid or not cid:
         return
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = [c for c in _session_entries(sessions, sid) if str(c.get("conv_id") or "") != cid]
-        chats.insert(0, {"conv_id": cid, "updated": int(time.time()), "busy_pid": 0})
-        _set_session_entries(sessions, sid, chats)
-        _write_sessions(sessions)
+    with _session_edit(sid) as chats:
+        chats[:] = [c for c in chats if str(c.get("conv_id") or "") != cid]
+        chats.insert(0, _chat_entry(cid))
 
 
 def forget_session_chat(session_id: str, conv_id: str = "") -> None:
     """Drop one chat of the session, or every chat when conv_id is empty."""
-    sid = str(session_id or "")
-    cid = str(conv_id or "")
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = _session_entries(sessions, sid)
-        if cid:
-            chats = [c for c in chats if str(c.get("conv_id") or "") != cid]
-        else:
-            chats = []
-        _set_session_entries(sessions, sid, chats)
-        _write_sessions(sessions)
+    sid, cid = str(session_id or ""), str(conv_id or "")
+    with _session_edit(sid) as chats:
+        chats[:] = [c for c in chats if cid and str(c.get("conv_id") or "") != cid]
 
 
 def _mark_chat_busy(session_id: str, conv_id: str, pid: int) -> bool:
     """Claim a chat for this process; False when another live process holds it."""
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = _session_entries(sessions, session_id)
-        claimed = False
+    with _session_edit(session_id) as chats:
         for entry in chats:
             if str(entry.get("conv_id") or "") != conv_id:
                 continue
-            if _entry_busy(entry) and int(entry.get("busy_pid") or 0) != int(pid):
+            holder = int(entry.get("busy_pid") or 0)
+            if _pid_alive(holder) and holder != int(pid):
                 return False
             entry["busy_pid"] = int(pid)
             entry["updated"] = int(time.time())
-            claimed = True
-            break
-        _set_session_entries(sessions, session_id, chats)
-        _write_sessions(sessions)
-        return claimed
+            return True
+    return False
 
 
 def _clear_chat_busy(session_id: str, conv_id: str, pid: int) -> None:
     """Release the chat and move it to the front: it was used just now."""
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = _session_entries(sessions, session_id)
-        moved = None
+    with _session_edit(session_id) as chats:
+        used = None
         rest = []
         for entry in chats:
-            if str(entry.get("conv_id") or "") == conv_id:
-                if int(entry.get("busy_pid") or 0) == int(pid):
-                    entry["busy_pid"] = 0
-                entry["updated"] = int(time.time())
-                moved = entry
-            else:
+            if str(entry.get("conv_id") or "") != conv_id:
                 rest.append(entry)
-        if moved is not None:
-            rest.insert(0, moved)
-        _set_session_entries(sessions, session_id, rest)
-        _write_sessions(sessions)
+                continue
+            if int(entry.get("busy_pid") or 0) == int(pid):
+                entry["busy_pid"] = 0
+            entry["updated"] = int(time.time())
+            used = entry
+        chats[:] = ([used] if used is not None else []) + rest
 
 
 def _try_reserve_chat_slot(session_id: str, pid: int) -> bool:
@@ -458,22 +450,17 @@ def _try_reserve_chat_slot(session_id: str, pid: int) -> bool:
     The count and the reservation are one locked step, so parallel processes
     cannot both see a free slot and exceed SESSION_MAX_CONCURRENT.
     """
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = _session_entries(sessions, session_id)
-        if len([c for c in chats if _entry_busy(c)]) >= SESSION_MAX_CONCURRENT:
+    with _session_edit(session_id) as chats:
+        running = [c for c in chats if _pid_alive(c.get("busy_pid"))]
+        if len(running) >= SESSION_MAX_CONCURRENT:
             return False
-        chats.insert(0, {"conv_id": "", "updated": int(time.time()), "busy_pid": int(pid)})
-        _set_session_entries(sessions, session_id, chats)
-        _write_sessions(sessions)
-        return True
+        chats.insert(0, _chat_entry("", pid))
+    return True
 
 
 def _finish_chat_slot(session_id: str, pid: int, conv_id: str) -> None:
     """Turn this process's reserved slot into the chat it opened, or drop it."""
-    with _store_lock():
-        sessions = _read_sessions()
-        chats = _session_entries(sessions, session_id)
+    with _session_edit(session_id) as chats:
         rest = [
             c
             for c in chats
@@ -481,9 +468,8 @@ def _finish_chat_slot(session_id: str, pid: int, conv_id: str) -> None:
         ]
         if conv_id:
             rest = [c for c in rest if str(c.get("conv_id") or "") != conv_id]
-            rest.insert(0, {"conv_id": conv_id, "updated": int(time.time()), "busy_pid": 0})
-        _set_session_entries(sessions, session_id, rest)
-        _write_sessions(sessions)
+            rest.insert(0, _chat_entry(conv_id))
+        chats[:] = rest
 
 
 # --- isolation (design section 5) -------------------------------------------
@@ -810,26 +796,24 @@ def _read_task_state(task_id: str) -> dict:
     """
     if not task_id:
         return {}
-    tasks = task_state_dir()
-    if not tasks.is_dir():
+    records = []
+    for path in task_state_dir().glob(f"{task_id}-*.json"):
+        record = _read_json_object(path)
+        if str(record.get("task_id") or "") != task_id:
+            continue
+        with contextlib.suppress(OSError):
+            records.append((path.stat().st_mtime, record))
+    if not records:
         return {}
-    best_path = None
-    best_mtime = None
-    for path in tasks.glob(f"{task_id}-*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict) or str(data.get("task_id") or "") != task_id:
-            continue
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if best_mtime is None or mtime > best_mtime:
-            best_mtime = mtime
-            best_path = data
-    return best_path or {}
+    return max(records, key=lambda item: item[0])[1]
+
+
+def _read_json_object(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _stream_new_lines(handle, seen: int, on_progress) -> int:
@@ -912,6 +896,90 @@ def _wait(seconds: float) -> None:
         time.sleep(seconds)
 
 
+def _chat_gone(code: int, stderr: str) -> bool:
+    return code == 18 and CONV_MISSING_NEEDLE in (stderr or "")
+
+
+def _chat_busy(code: int, stderr: str) -> bool:
+    return code == 18 and CONV_BUSY_NEEDLE in (stderr or "")
+
+
+def _chat_command(base_cmd: list, conv: str, open_new: bool) -> list:
+    cmd = list(base_cmd)
+    if conv:
+        cmd += ["--conv-id", conv]
+    elif open_new:
+        cmd += ["--new-chat"]
+    return cmd
+
+
+def _pick_free_chat(chats: list, skip: set) -> str:
+    """The most recently used chat that is free, or "" when there is none."""
+    for entry in chats:
+        cid = str(entry.get("conv_id") or "")
+        if cid and cid not in skip and not _pid_alive(entry.get("busy_pid")):
+            return cid
+    return ""
+
+
+def _dispatch_to_chat(session_id: str, conv_id: str, command, on_progress):
+    """Claim a chat, dispatch into it, release it. None when another call holds it."""
+    pid = os.getpid()
+    if not _mark_chat_busy(session_id, conv_id, pid):
+        return None
+    try:
+        return _dispatch(command(conv_id, False), on_progress)
+    finally:
+        _clear_chat_busy(session_id, conv_id, pid)
+
+
+def _dispatch_new_chat(session_id: str, command, on_progress, conv_of):
+    """Open a chat in a reserved slot. None when every slot is busy."""
+    pid = os.getpid()
+    if not _try_reserve_chat_slot(session_id, pid):
+        return None
+    opened = ""
+    try:
+        code, stdout, stderr = _dispatch(command("", True), on_progress)
+        opened = conv_of(stdout)
+    finally:
+        _finish_chat_slot(session_id, pid, opened)
+    return code, stdout, stderr
+
+
+def _step_existing_chat(session_id, target, chats, skip, finish_waits, command, on_progress):
+    """Dispatch into one existing chat.
+
+    Returns (outcome, finish_waits): outcome is the call's result tuple, or None
+    when the caller should pick a chat again (skip and finish_waits updated).
+    """
+    result = _dispatch_to_chat(session_id, target, command, on_progress)
+    if result is None:
+        skip.add(target)
+        return None, finish_waits
+    code, stdout, stderr = result
+    if _chat_gone(code, stderr):
+        forget_session_chat(session_id, target)
+        return None, finish_waits
+    if not _chat_busy(code, stderr):
+        return (code, stdout, stderr, "reused"), finish_waits
+    # Finishing its last turn: a lone call waits for its own chat so context is
+    # kept; a parallel call moves on to another chat.
+    siblings = any(
+        _pid_alive(c.get("busy_pid")) or str(c.get("conv_id") or "") in skip for c in chats
+    )
+    if not siblings and finish_waits < SESSION_FINISH_WAIT_RETRIES:
+        _progress(
+            on_progress,
+            "this session's chat is still finishing its last turn; waiting "
+            f"({finish_waits + 1}/{SESSION_FINISH_WAIT_RETRIES})",
+        )
+        _wait(SESSION_WAIT_POLL_SEC)
+        return None, finish_waits + 1
+    skip.add(target)
+    return None, finish_waits
+
+
 def _session_dispatch(session_id: str, spec: TaskSpec, command, on_progress, conv_of) -> tuple:
     """Pick a chat for this call and dispatch it.
 
@@ -921,65 +989,79 @@ def _session_dispatch(session_id: str, spec: TaskSpec, command, on_progress, con
     chat, or waits for a slot when the cap is reached. Returns
     (code, stdout, stderr, chat_action).
     """
-    pid = os.getpid()
     skip: set = set()  # chats this call already found busy
     finish_waits = 0
     slot_waits = 0
     while True:
         chats = _session_entries(_read_sessions(), session_id)
-        busy = [c for c in chats if _entry_busy(c) or str(c.get("conv_id") or "") in skip]
-        target = ""
-        if not spec.new_chat:
-            for entry in chats:
-                cid = str(entry.get("conv_id") or "")
-                if cid and cid not in skip and not _entry_busy(entry):
-                    target = cid
-                    break
+        target = "" if spec.new_chat else _pick_free_chat(chats, skip)
         if target:
-            if not _mark_chat_busy(session_id, target, pid):
-                skip.add(target)
-                continue
-            try:
-                code, stdout, stderr = _dispatch(command(target, False), on_progress)
-            finally:
-                _clear_chat_busy(session_id, target, pid)
-            if code == 18 and CONV_MISSING_NEEDLE in (stderr or ""):
-                forget_session_chat(session_id, target)
-                continue
-            if code == 18 and CONV_BUSY_NEEDLE in (stderr or ""):
-                # The chat is finishing its last turn. A lone call waits for its
-                # own chat so context is kept; a parallel call moves on.
-                if not busy and finish_waits < SESSION_FINISH_WAIT_RETRIES:
-                    finish_waits += 1
-                    _progress(
-                        on_progress,
-                        "this session's chat is still finishing its last turn; waiting "
-                        f"({finish_waits}/{SESSION_FINISH_WAIT_RETRIES})",
-                    )
-                    _wait(SESSION_WAIT_POLL_SEC)
-                    continue
-                skip.add(target)
-                continue
-            return code, stdout, stderr, "reused"
-        if _try_reserve_chat_slot(session_id, pid):
-            opened = ""
-            try:
-                code, stdout, stderr = _dispatch(command("", True), on_progress)
-                opened = conv_of(stdout)
-            finally:
-                _finish_chat_slot(session_id, pid, opened)
-            return code, stdout, stderr, "new"
-        # Every chat of this session is running: wait for one to finish.
-        if slot_waits >= SESSION_SLOT_WAIT_RETRIES:
-            return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
-        slot_waits += 1
-        _progress(
-            on_progress,
-            f"all {SESSION_MAX_CONCURRENT} chats of this session are busy; waiting "
-            f"({slot_waits}/{SESSION_SLOT_WAIT_RETRIES})",
-        )
-        _wait(SESSION_WAIT_POLL_SEC)
-        skip.clear()
+            outcome, finish_waits = _step_existing_chat(
+                session_id, target, chats, skip, finish_waits, command, on_progress
+            )
+            if outcome is not None:
+                return outcome
+        else:
+            opened = _dispatch_new_chat(session_id, command, on_progress, conv_of)
+            if opened is not None:
+                return opened[0], opened[1], opened[2], "new"
+            # Every chat of this session is running: wait for one to finish.
+            if slot_waits >= SESSION_SLOT_WAIT_RETRIES:
+                return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
+            slot_waits += 1
+            _progress(
+                on_progress,
+                f"all {SESSION_MAX_CONCURRENT} chats of this session are busy; waiting "
+                f"({slot_waits}/{SESSION_SLOT_WAIT_RETRIES})",
+            )
+            _wait(SESSION_WAIT_POLL_SEC)
+            skip.clear()
+
+
+def _validate_spec(spec) -> None:
+    if spec is None:
+        raise ValueError("spec is required")
+    if not str(spec.task or "").strip():
+        raise ValueError("TaskSpec.task is required")
+    if spec.project_dir is None:
+        raise ValueError("TaskSpec.project_dir is required")
+
+
+def _base_command(bin_path: Path, project: Path, brief_path: Path, spec: TaskSpec, timeout_min: int) -> list:
+    cmd = [
+        str(bin_path),
+        "--dir", str(project),
+        "--brief", str(brief_path),
+        "--quality-gate",
+        "--timeout", str(timeout_min),
+    ]
+    model = select_model(spec.model)
+    if model:
+        cmd += ["--model", model]
+    return cmd
+
+
+def _dispatch_spec(spec: TaskSpec, project: Path, brief_text: str, base_cmd: list, on_progress) -> tuple:
+    """Dispatch to the session's chats, or to the pool when there is no session."""
+    session_id = str(spec.session_id or "").strip()
+    if not session_id:
+        open_new = bool(spec.new_chat)
+        code, stdout, stderr = _dispatch(_chat_command(base_cmd, "", open_new), on_progress)
+        return code, stdout, stderr, ("new" if open_new else "")
+
+    def conv_of(stdout_text: str) -> str:
+        task_dir = _find_task_dir(project, brief_text, stdout_text)
+        if task_dir is None:
+            return ""
+        return str(_read_task_state(task_dir.name).get("conv_id") or "")
+
+    return _session_dispatch(
+        session_id,
+        spec,
+        lambda conv, open_new: _chat_command(base_cmd, conv, open_new),
+        on_progress,
+        conv_of,
+    )
 
 
 def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome:
@@ -989,13 +1071,7 @@ def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome:
     Every Gemini-side failure comes back as an Outcome whose status and message
     come from classify_exit.
     """
-    if spec is None:
-        raise ValueError("spec is required")
-    if not str(spec.task or "").strip():
-        raise ValueError("TaskSpec.task is required")
-    if spec.project_dir is None:
-        raise ValueError("TaskSpec.project_dir is required")
-
+    _validate_spec(spec)
     project = Path(spec.project_dir).expanduser().resolve()
     # Name the same folder in the brief and on the command line.
     spec = dataclasses.replace(spec, project_dir=project)
@@ -1015,40 +1091,10 @@ def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome:
     with tempfile.TemporaryDirectory(prefix="pi-gemini-brief-") as brief_dir:
         brief_path = Path(brief_dir) / "brief.md"
         brief_path.write_text(brief_text, encoding="utf-8")
-        base_cmd = [
-            str(bin_path),
-            "--dir", str(project),
-            "--brief", str(brief_path),
-            "--quality-gate",
-            "--timeout", str(timeout_min),
-        ]
-        model = select_model(spec.model)
-        if model:
-            base_cmd += ["--model", model]
-
-        def command(conv: str, open_new: bool) -> list:
-            cmd = list(base_cmd)
-            if conv:
-                cmd += ["--conv-id", conv]
-            elif open_new:
-                cmd += ["--new-chat"]
-            return cmd
-
-        def conv_of(stdout_text: str) -> str:
-            task_dir = _find_task_dir(project, brief_text, stdout_text)
-            if task_dir is None:
-                return ""
-            return str(_read_task_state(task_dir.name).get("conv_id") or "")
-
-        session_id = str(spec.session_id or "").strip()
-        if session_id:
-            code, stdout, stderr, chat_action = _session_dispatch(
-                session_id, spec, command, on_progress, conv_of
-            )
-        else:
-            open_new = bool(spec.new_chat)
-            chat_action = "new" if open_new else ""
-            code, stdout, stderr = _dispatch(command("", open_new), on_progress)
+        base_cmd = _base_command(bin_path, project, brief_path, spec, timeout_min)
+        code, stdout, stderr, chat_action = _dispatch_spec(
+            spec, project, brief_text, base_cmd, on_progress
+        )
 
     task_dir = _find_task_dir(project, brief_text, stdout)
     outcome = classify_exit(code, stderr, task_dir)

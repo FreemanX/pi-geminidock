@@ -390,9 +390,9 @@ class RunTest(unittest.TestCase):
     def test_a_free_chat_can_be_claimed_and_released(self):
         self._seed_chats(("conv-1", 0))
         self.assertTrue(core._mark_chat_busy("s1", "conv-1", os.getpid()))
-        self.assertTrue(core._entry_busy(core._read_sessions()["s1"]["chats"][0]))
+        self.assertTrue(core._pid_alive(core._read_sessions()["s1"]["chats"][0]["busy_pid"]))
         core._clear_chat_busy("s1", "conv-1", os.getpid())
-        self.assertFalse(core._entry_busy(core._read_sessions()["s1"]["chats"][0]))
+        self.assertFalse(core._pid_alive(core._read_sessions()["s1"]["chats"][0]["busy_pid"]))
 
     def test_result_path_is_taken_from_the_last_stdout_line(self):
         # gemini-app-run's success contract: stdout's last line is the absolute

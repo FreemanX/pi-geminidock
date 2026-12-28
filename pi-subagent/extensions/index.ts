@@ -235,6 +235,20 @@ function buildArgs(params: GeminiParams, cwd: string, sessionId = ""): string[] 
 	return args;
 }
 
+/** Kill the CLI's process group, falling back to the process itself. */
+function killProcessGroup(child: ChildProcess, sig: NodeJS.Signals): void {
+	if (child.pid === undefined) return;
+	try {
+		process.kill(-child.pid, sig);
+	} catch {
+		try {
+			child.kill(sig);
+		} catch {
+			// Already gone; nothing left to kill.
+		}
+	}
+}
+
 /**
  * Run the CLI in its own process group and resolve when it closes.
  *
@@ -264,18 +278,7 @@ function spawnCli(args: string[], cwd: string, signal: AbortSignal | undefined):
 			return;
 		}
 
-		const killGroup = (sig: NodeJS.Signals) => {
-			if (child.pid === undefined) return;
-			try {
-				process.kill(-child.pid, sig);
-			} catch {
-				try {
-					child.kill(sig);
-				} catch {
-					// Already gone; nothing left to kill.
-				}
-			}
-		};
+		const killGroup = (sig: NodeJS.Signals) => killProcessGroup(child, sig);
 
 		const finish = (result: CliResult) => {
 			if (settled) return;
@@ -309,10 +312,9 @@ function spawnCli(args: string[], cwd: string, signal: AbortSignal | undefined):
 		child.on("close", (code) => finish({ code, stdout, stderr, aborted }));
 		child.on("error", (error) => finish({ code: null, stdout, stderr, aborted, spawnError: toError(error) }));
 
-		if (signal) {
-			if (signal.aborted) abortProcess();
-			else signal.addEventListener("abort", abortProcess, { once: true });
-		}
+		if (!signal) return;
+		if (signal.aborted) abortProcess();
+		else signal.addEventListener("abort", abortProcess, { once: true });
 	});
 }
 
@@ -346,25 +348,28 @@ function tryParseOutcome(text: string): Outcome | undefined {
 	return undefined;
 }
 
-/** Render the outcome as the model-facing tool text. */
-function outcomeText(outcome: Outcome): string {
-	const header = `gemini: ${outcome.status}${typeof outcome.exit_code === "number" ? ` (exit ${outcome.exit_code})` : ""}`;
-	const lines: string[] = [header];
-	if (outcome.message) lines.push(outcome.message);
+/** How the chat is described after its id. */
+function chatActionNote(action: string | undefined): string {
+	if (action === "new") return " (new chat for this session)";
+	if (action === "reused") return " (this session's chat)";
+	return "";
+}
 
+/** The `task ..., chat ...` line, or "" when the outcome names neither. */
+function idLine(outcome: Outcome): string {
 	const ids: string[] = [];
 	if (outcome.task_id) ids.push(`task ${outcome.task_id}`);
-	if (outcome.conv_id) {
-		const action =
-			outcome.chat_action === "new"
-				? " (new chat for this session)"
-				: outcome.chat_action === "reused"
-					? " (this session's chat)"
-					: "";
-		ids.push(`chat ${outcome.conv_id}${action}`);
-	}
-	if (ids.length > 0) lines.push(ids.join(", "));
+	if (outcome.conv_id) ids.push(`chat ${outcome.conv_id}${chatActionNote(outcome.chat_action)}`);
+	return ids.join(", ");
+}
 
+/** Render the outcome as the model-facing tool text. */
+function outcomeText(outcome: Outcome): string {
+	const exit = typeof outcome.exit_code === "number" ? ` (exit ${outcome.exit_code})` : "";
+	const lines: string[] = [`gemini: ${outcome.status}${exit}`];
+	if (outcome.message) lines.push(outcome.message);
+	const ids = idLine(outcome);
+	if (ids) lines.push(ids);
 	if (outcome.result_path) lines.push(`result: ${outcome.result_path}`);
 	if (outcome.retryable) lines.push("retryable: yes");
 	if (outcome.result) lines.push("", outcome.result);

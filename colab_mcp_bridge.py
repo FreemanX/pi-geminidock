@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import collections
 import concurrent.futures
+import contextlib
 import json
 import os
 import re
@@ -385,60 +386,42 @@ def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text or "")
 
 
-def resolve_colab_mcp_cmd() -> list[str]:
-    """Resolve the official browser-mode colab-mcp executable command."""
-    env_bin = (
-        os.environ.get("GEMINIDOCK_COLAB_MCP_BIN")
-        or os.environ.get("COLAB_MCP_BIN")
-        or ""
-    ).strip()
+def _resolve_tool_cmd(env_names: tuple[str, ...], candidates: list[Path], which_name: str) -> list[str]:
+    """Resolve an executable command from env vars, known paths, then PATH."""
+    env_bin = ""
+    for name in env_names:
+        env_bin = (os.environ.get(name) or "").strip()
+        if env_bin:
+            break
     if env_bin:
         p = Path(env_bin).expanduser()
-        if p.suffix == ".py":
-            return [sys.executable, str(p)]
-        return [str(p)]
-
-    candidates = [
-        SCRIPT_DIR / "colab-mcp" / ".venv" / "bin" / "colab-mcp",
-        Path.home() / ".local" / "share" / "geminidock" / "colab-mcp" / ".venv" / "bin" / "colab-mcp",
-    ]
+        return [sys.executable, str(p)] if p.suffix == ".py" else [str(p)]
     for cand in candidates:
         if cand.is_file() and os.access(cand, os.X_OK):
             return [str(cand)]
-
-    which_bin = shutil.which("colab-mcp", path=_subprocess_env().get("PATH"))
-    if which_bin:
-        return [which_bin]
-
-    return [str(candidates[0])]
+    which_bin = shutil.which(which_name, path=_subprocess_env().get("PATH"))
+    return [which_bin] if which_bin else [str(candidates[0])]
 
 
-def resolve_colab_cli_cmd() -> list[str]:
-    """Resolve the official headless google-colab-cli (`colab`) executable command."""
-    env_bin = (
-        os.environ.get("GEMINIDOCK_COLAB_CLI_BIN")
-        or os.environ.get("COLAB_CLI_BIN")
-        or ""
-    ).strip()
-    if env_bin:
-        p = Path(env_bin).expanduser()
-        if p.suffix == ".py":
-            return [sys.executable, str(p)]
-        return [str(p)]
-
-    candidates = [
-        SCRIPT_DIR / "colab-mcp" / ".cli-venv" / "bin" / "colab",
-        Path.home() / ".local" / "share" / "geminidock" / "colab-mcp" / ".cli-venv" / "bin" / "colab",
-    ]
-    for cand in candidates:
-        if cand.is_file() and os.access(cand, os.X_OK):
-            return [str(cand)]
-
-    which_bin = shutil.which("colab", path=_subprocess_env().get("PATH"))
-    if which_bin:
-        return [which_bin]
-
-    return [str(candidates[0])]
+def resolve_colab_cmd(kind: str) -> list[str]:
+    """Resolve the browser colab-mcp or the headless colab CLI executable command."""
+    if kind == "mcp":
+        return _resolve_tool_cmd(
+            ("GEMINIDOCK_COLAB_MCP_BIN", "COLAB_MCP_BIN"),
+            [
+                SCRIPT_DIR / "colab-mcp" / ".venv" / "bin" / "colab-mcp",
+                Path.home() / ".local" / "share" / "geminidock" / "colab-mcp" / ".venv" / "bin" / "colab-mcp",
+            ],
+            "colab-mcp",
+        )
+    return _resolve_tool_cmd(
+        ("GEMINIDOCK_COLAB_CLI_BIN", "COLAB_CLI_BIN"),
+        [
+            SCRIPT_DIR / "colab-mcp" / ".cli-venv" / "bin" / "colab",
+            Path.home() / ".local" / "share" / "geminidock" / "colab-mcp" / ".cli-venv" / "bin" / "colab",
+        ],
+        "colab",
+    )
 
 
 def _looks_like_auth_needed(text: str) -> bool:
@@ -476,6 +459,217 @@ def _auth_recovery_hint(auth_mode: str) -> str:
     )
 
 
+def _terminate_process(proc: subprocess.Popen) -> None:
+    """Terminate a child process, then kill it if it does not stop."""
+    try:
+        proc.terminate()
+        proc.wait(timeout=3.0)
+    except Exception:
+        with contextlib.suppress(Exception):
+            proc.kill()
+            proc.wait(timeout=2.0)
+
+
+def _error_result(message: str) -> dict[str, Any]:
+    return {"isError": True, "content": [{"type": "text", "text": message}]}
+
+
+def _json_tool_result(payload: dict[str, Any], is_error: bool = False) -> dict[str, Any]:
+    return {
+        "isError": is_error,
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
+    }
+
+
+def _rpc_result(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+
+def _cli_failure(exit_code: int, stderr: str) -> dict[str, Any]:
+    return {"ok": False, "exit_code": exit_code, "stdout": "", "stderr": stderr, "auth_required": False}
+
+
+def _cli_result(proc: subprocess.CompletedProcess) -> dict[str, Any]:
+    stdout = _strip_ansi(proc.stdout).strip()
+    stderr = _strip_ansi(proc.stderr).strip()
+    auth_needed = proc.returncode != 0 and _looks_like_auth_needed(f"{stdout}\n{stderr}")
+    return {
+        "ok": proc.returncode == 0,
+        "exit_code": proc.returncode,
+        "stdout": stdout,
+        "stderr": stderr,
+        "auth_required": auth_needed,
+    }
+
+
+def _cli_timeout(exc: subprocess.TimeoutExpired, timeout_sec: float) -> dict[str, Any]:
+    stdout = _strip_ansi((exc.stdout or "") if isinstance(exc.stdout, str) else "").strip()
+    stderr = _strip_ansi((exc.stderr or "") if isinstance(exc.stderr, str) else "").strip()
+    detail = f"execution timed out (>{timeout_sec:.0f}s)" + (f": {stderr}" if stderr else "")
+    return {"ok": False, "exit_code": 124, "stdout": stdout, "stderr": detail, "auth_required": False}
+
+
+def _source_error(code: Any, file_path: str, tool: str, path_key: str) -> str:
+    """The error when neither or both of code and a file path are given."""
+    if (code is None or str(code) == "") and not file_path:
+        return f"{tool} requires either code or {path_key}."
+    if code and file_path:
+        return f"Provide only one of code or {path_key}."
+    return ""
+
+
+def _env_flags(env_map: Any) -> list[str]:
+    """--env KEY=VALUE flags from an optional mapping."""
+    if not isinstance(env_map, dict):
+        return []
+    flags: list[str] = []
+    for key, value in env_map.items():
+        name = str(key).strip()
+        if name:
+            flags.extend(["--env", f"{name}={value}"])
+    return flags
+
+
+def _gpu_run_subargs(args: dict[str, Any], timeout_sec: float, gpu: str, tpu: str) -> list[str]:
+    timeout_int = int(timeout_sec)
+    subargs = ["run", "--timeout", str(timeout_int)]
+    session = str(args.get("session") or "").strip()
+    if session:
+        subargs.extend(["-s", session])
+    if gpu:
+        subargs.extend(["--gpu", gpu])
+    if tpu:
+        subargs.extend(["--tpu", tpu])
+    if args.get("high_mem"):
+        subargs.append("--high-mem")
+    if args.get("keep"):
+        subargs.append("--keep")
+    subargs.extend(_env_flags(args.get("env")))
+    return subargs
+
+
+def _script_target(code: Any, script_path_raw: str) -> tuple[str | None, Path | None]:
+    """(script path, temp file to remove): write code to a temp script or use the given file."""
+    if script_path_raw:
+        script_p = Path(script_path_raw).expanduser()
+        return (str(script_p), None) if script_p.is_file() else (None, None)
+    fd, tmp_name = tempfile.mkstemp(prefix="geminidock-colab-", suffix=".py")
+    os.chmod(tmp_name, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(str(code))
+    return tmp_name, Path(tmp_name)
+
+
+def _script_args(args: dict[str, Any]) -> list[str]:
+    script_args = args.get("script_args")
+    if not isinstance(script_args, list):
+        return []
+    return [str(x) for x in script_args]
+
+
+def _quota_hint_needed(res: dict[str, Any], accelerator: str) -> bool:
+    """A 400 from the CLI on a GPU/TPU request usually means missing quota."""
+    if res["ok"] or not accelerator:
+        return False
+    return "400" in res["stderr"] or "400" in res["stdout"]
+
+
+FILE_ACTIONS = ("ls", "upload", "download", "rm", "install")
+
+
+def _install_packages(args: dict[str, Any]) -> list[str]:
+    pkgs = args.get("packages")
+    if not isinstance(pkgs, list):
+        return []
+    return [str(p).strip() for p in pkgs if str(p).strip()]
+
+
+def _session_new_subargs(args: dict[str, Any], session: str, gpu: str, tpu: str) -> list[str]:
+    subargs = ["new", "-s", session]
+    if gpu:
+        subargs.extend(["--gpu", gpu])
+    if tpu:
+        subargs.extend(["--tpu", tpu])
+    if args.get("high_mem"):
+        subargs.append("--high-mem")
+    return subargs
+
+
+def _file_op_subargs(action: str, session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    """(subargs, error) for one colab_file_op action."""
+    handler = {
+        "ls": _ls_subargs,
+        "upload": _upload_subargs,
+        "download": _download_subargs,
+        "rm": _rm_subargs,
+        "install": _install_subargs,
+    }[action]
+    return handler(session, args)
+
+
+def _ls_subargs(session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    remote_path = str(args.get("remote_path") or "").strip()
+    return ["ls", "-s", session] + ([remote_path] if remote_path else []), ""
+
+
+def _upload_subargs(session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    local_path = str(args.get("local_path") or "").strip()
+    remote_path = str(args.get("remote_path") or "").strip()
+    if not local_path or not remote_path:
+        return [], "upload requires local_path and remote_path."
+    lp = Path(local_path).expanduser()
+    if not lp.is_file():
+        return [], f"Local file to upload not found: {lp}"
+    return ["upload", "-s", session, str(lp), remote_path], ""
+
+
+def _download_subargs(session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    local_path = str(args.get("local_path") or "").strip()
+    remote_path = str(args.get("remote_path") or "").strip()
+    if not remote_path or not local_path:
+        return [], "download requires remote_path and local_path."
+    return ["download", "-s", session, remote_path, str(Path(local_path).expanduser())], ""
+
+
+def _rm_subargs(session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    remote_path = str(args.get("remote_path") or "").strip()
+    if not remote_path:
+        return [], "rm requires remote_path."
+    return ["rm", "-s", session, remote_path], ""
+
+
+def _install_subargs(session: str, args: dict[str, Any]) -> tuple[list[str], str]:
+    pkgs = _install_packages(args)
+    if not pkgs:
+        return [], "install requires a non-empty packages list."
+    return ["install", "-s", session] + pkgs, ""
+
+
+def _call_result_true(call_result: dict[str, Any]) -> bool:
+    """True when the upstream connect result reports success."""
+    raw_text = "".join(
+        str(item.get("text") or "")
+        for item in (call_result.get("content") or [])
+        if isinstance(item, dict) and item.get("type") == "text"
+    )
+    structured = call_result.get("structuredContent") or {}
+    return bool(structured.get("result")) or (raw_text.strip().lower() == "true")
+
+
+def _connect_payload(connected: bool, unlocked: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "connected": connected,
+        "message": (
+            f"Connected the Google Colab session in the browser; unlocked {len(unlocked)} Notebook tools. "
+            "Call them directly with colab_call_tool(name=..., arguments=...)."
+            if connected
+            else "Could not complete the Colab browser connection before the timeout. In the Colab tab that just opened, sign in to your Google account and click allow, then call colab_connect again."
+        ),
+        "unlocked_tool_count": len(unlocked),
+        "tools": [ColabMCPBridge._summarize_tool(t) for t in unlocked],
+    }
+
+
 class _PendingRPC:
     def __init__(self) -> None:
         self.event = threading.Event()
@@ -492,8 +686,8 @@ class ColabMCPBridge:
         cli_cmd: list[str] | None = None,
         client_out=None,
     ) -> None:
-        self.upstream_cmd = upstream_cmd or resolve_colab_mcp_cmd()
-        self.cli_cmd = cli_cmd or resolve_colab_cli_cmd()
+        self.upstream_cmd = upstream_cmd or resolve_colab_cmd("mcp")
+        self.cli_cmd = cli_cmd or resolve_colab_cmd("cli")
         self._client_out = client_out or sys.stdout
         self._client_write_lock = threading.Lock()
         self._upstream_write_lock = threading.Lock()
@@ -534,52 +728,66 @@ class ColabMCPBridge:
                 if text:
                     self._stderr_tail.append(text)
         except Exception:
-            pass
+            return
 
     def _stdout_reader_loop(self, proc: subprocess.Popen[str]) -> None:
         assert proc.stdout is not None
         try:
             for raw in proc.stdout:
-                line = raw.strip()
-                if not line:
-                    continue
-                try:
-                    msg = json.loads(line)
-                except json.JSONDecodeError:
-                    self._stderr_tail.append(f"[non-json stdout] {line[:200]}")
-                    continue
-                if not isinstance(msg, dict):
-                    continue
-
-                if "id" in msg and ("result" in msg or "error" in msg):
-                    rpc_id = msg.get("id")
-                    with self._pending_lock:
-                        slot = self._pending.pop(rpc_id, None) if isinstance(rpc_id, int) else None
-                    if slot is not None:
-                        slot.response = msg
-                        slot.event.set()
-                    continue
-
-                method = msg.get("method")
-                if "id" in msg and method:
-                    try:
-                        self._send_upstream_raw({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
-                    except Exception:
-                        pass
-                    continue
-
-                if method:
-                    if method == "notifications/tools/list_changed":
-                        self._list_changed_event.set()
-                        self._emit_client({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
-                    elif method in ("notifications/progress", "notifications/message"):
-                        self._emit_client(msg)
+                self._handle_upstream_line(raw)
         finally:
             with self._lifecycle_lock:
                 if self._proc is proc:
                     self._started = False
             rc = proc.poll()
             self._fail_all_pending(f"upstream colab-mcp process exited (exit={rc})")
+
+    def _handle_upstream_line(self, raw: str) -> None:
+        line = raw.strip()
+        if not line:
+            return
+        msg = self._parse_upstream_line(line)
+        if msg is None:
+            return
+        if "id" in msg and ("result" in msg or "error" in msg):
+            self._resolve_pending(msg)
+        elif "id" in msg and msg.get("method"):
+            self._ack_upstream(msg["id"])
+        elif msg.get("method"):
+            self._forward_notification(msg)
+
+    def _parse_upstream_line(self, line: str) -> dict[str, Any] | None:
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            self._stderr_tail.append(f"[non-json stdout] {line[:200]}")
+            return None
+        return msg if isinstance(msg, dict) else None
+
+    def _resolve_pending(self, msg: dict[str, Any]) -> None:
+        rpc_id = msg.get("id")
+        if not isinstance(rpc_id, int):
+            return
+        with self._pending_lock:
+            slot = self._pending.pop(rpc_id, None)
+        if slot is None:
+            return
+        slot.response = msg
+        slot.event.set()
+
+    def _ack_upstream(self, rpc_id: Any) -> None:
+        try:
+            self._send_upstream_raw({"jsonrpc": "2.0", "id": rpc_id, "result": {}})
+        except Exception:
+            return
+
+    def _forward_notification(self, msg: dict[str, Any]) -> None:
+        method = msg.get("method")
+        if method == "notifications/tools/list_changed":
+            self._list_changed_event.set()
+            self._emit_client({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        elif method in ("notifications/progress", "notifications/message"):
+            self._emit_client(msg)
 
     def _send_upstream_raw(self, payload: dict[str, Any]) -> None:
         proc = self._proc
@@ -618,47 +826,54 @@ class ColabMCPBridge:
         assert slot.response is not None
         return slot.response
 
-    def ensure_started(self, timeout_sec: float | None = None) -> tuple[bool, str]:
-        if timeout_sec is None:
-            try:
-                timeout_sec = float(os.environ.get("GEMINIDOCK_COLAB_STARTUP_TIMEOUT_SEC", "20"))
-            except ValueError:
-                timeout_sec = 20.0
+    @staticmethod
+    def _startup_timeout(timeout_sec: float | None) -> float:
+        if timeout_sec is not None:
+            return timeout_sec
+        try:
+            return float(os.environ.get("GEMINIDOCK_COLAB_STARTUP_TIMEOUT_SEC", "20"))
+        except ValueError:
+            return 20.0
 
+    def _spawn_upstream(self) -> subprocess.Popen[str] | None:
+        """Start the upstream process; sets _last_start_error and returns None on failure."""
+        exe = self.upstream_cmd[0]
+        if "/" in exe and not Path(exe).exists():
+            self._last_start_error = (
+                f"Official colab-mcp executable not found: {exe}. "
+                "Run bash setup-colab.sh to install it first."
+            )
+            return None
+        try:
+            proc = subprocess.Popen(
+                self.upstream_cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+                env=_subprocess_env(),
+            )
+        except OSError as exc:
+            self._last_start_error = (
+                f"Failed to start the official colab-mcp ({' '.join(self.upstream_cmd)}): {exc}. "
+                "Run bash setup-colab.sh to reinstall."
+            )
+            return None
+        self._proc = proc
+        self._stderr_tail.clear()
+        threading.Thread(target=self._stdout_reader_loop, args=(proc,), daemon=True).start()
+        threading.Thread(target=self._stderr_reader_loop, args=(proc,), daemon=True).start()
+        return proc
+
+    def ensure_started(self, timeout_sec: float | None = None) -> tuple[bool, str]:
+        timeout_sec = self._startup_timeout(timeout_sec)
         with self._lifecycle_lock:
             if self._started and self._is_proc_alive():
                 return True, ""
-
             self._cleanup_proc_locked()
-            exe = self.upstream_cmd[0]
-            if "/" in exe and not Path(exe).exists():
-                self._last_start_error = (
-                    f"Official colab-mcp executable not found: {exe}. "
-                    "Run bash setup-colab.sh to install it first."
-                )
+            if self._spawn_upstream() is None:
                 return False, self._last_start_error
-
-            try:
-                proc = subprocess.Popen(
-                    self.upstream_cmd,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    bufsize=1,
-                    env=_subprocess_env(),
-                )
-            except OSError as exc:
-                self._last_start_error = (
-                    f"Failed to start the official colab-mcp ({' '.join(self.upstream_cmd)}): {exc}. "
-                    "Run bash setup-colab.sh to reinstall."
-                )
-                return False, self._last_start_error
-
-            self._proc = proc
-            self._stderr_tail.clear()
-            threading.Thread(target=self._stdout_reader_loop, args=(proc,), daemon=True).start()
-            threading.Thread(target=self._stderr_reader_loop, args=(proc,), daemon=True).start()
 
         try:
             init_resp = self._rpc_upstream(
@@ -676,10 +891,8 @@ class ColabMCPBridge:
             with self._lifecycle_lock:
                 self._started = True
                 self._last_start_error = ""
-            try:
+            with contextlib.suppress(Exception):
                 self._refresh_upstream_tools(timeout_sec=5.0)
-            except Exception:
-                pass
             return True, ""
         except Exception as exc:
             tail = " | ".join(list(self._stderr_tail)[-5:])
@@ -696,21 +909,11 @@ class ColabMCPBridge:
         if proc is None:
             return
         if proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=3.0)
-            except Exception:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=2.0)
-                except Exception:
-                    pass
+            _terminate_process(proc)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
-            try:
-                if stream is not None:
+            if stream is not None:
+                with contextlib.suppress(Exception):
                     stream.close()
-            except Exception:
-                pass
 
     def close(self) -> None:
         with self._lifecycle_lock:
@@ -761,14 +964,10 @@ class ColabMCPBridge:
         timeout_sec: float = 120.0,
     ) -> dict[str, Any]:
         if not self._cli_exists():
-            return {
-                "ok": False,
-                "exit_code": 127,
-                "stdout": "",
-                "stderr": f"Official google-colab-cli executable not found: {self.cli_cmd[-1]}. Run bash setup-colab.sh to install it.",
-                "auth_required": False,
-            }
-
+            return _cli_failure(
+                127,
+                f"Official google-colab-cli executable not found: {self.cli_cmd[-1]}. Run bash setup-colab.sh to install it.",
+            )
         full_cmd = list(self.cli_cmd) + ["--auth", auth_mode] + list(subargs)
         try:
             proc = subprocess.run(
@@ -780,35 +979,11 @@ class ColabMCPBridge:
                 timeout=timeout_sec,
                 env=_subprocess_env(),
             )
-            stdout = _strip_ansi(proc.stdout).strip()
-            stderr = _strip_ansi(proc.stderr).strip()
-            combined = f"{stdout}\n{stderr}"
-            auth_needed = proc.returncode != 0 and _looks_like_auth_needed(combined)
-            return {
-                "ok": proc.returncode == 0,
-                "exit_code": proc.returncode,
-                "stdout": stdout,
-                "stderr": stderr,
-                "auth_required": auth_needed,
-            }
         except subprocess.TimeoutExpired as exc:
-            stdout = _strip_ansi((exc.stdout or "") if isinstance(exc.stdout, str) else "").strip()
-            stderr = _strip_ansi((exc.stderr or "") if isinstance(exc.stderr, str) else "").strip()
-            return {
-                "ok": False,
-                "exit_code": 124,
-                "stdout": stdout,
-                "stderr": f"execution timed out (>{timeout_sec:.0f}s)" + (f": {stderr}" if stderr else ""),
-                "auth_required": False,
-            }
+            return _cli_timeout(exc, timeout_sec)
         except OSError as exc:
-            return {
-                "ok": False,
-                "exit_code": 126,
-                "stdout": "",
-                "stderr": f"Failed to call colab CLI: {exc}",
-                "auth_required": False,
-            }
+            return _cli_failure(126, f"Failed to call colab CLI: {exc}")
+        return _cli_result(proc)
 
     def _format_cli_tool_result(
         self,
@@ -835,29 +1010,24 @@ class ColabMCPBridge:
 
     def _handle_colab_headless_status(self, args: dict[str, Any]) -> dict[str, Any]:
         auth_mode = self._resolve_auth_mode(args)
-        installed = self._cli_exists()
-        if not installed:
-            payload = {
-                "cli_installed": False,
-                "cli_cmd": self.cli_cmd,
-                "auth_mode": auth_mode,
-                "authenticated": False,
-                "error": "The official google-colab-cli is not installed; run bash setup-colab.sh to install it.",
-            }
-            return {"isError": True, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}]}
+        if not self._cli_exists():
+            return _json_tool_result(
+                {
+                    "cli_installed": False,
+                    "cli_cmd": self.cli_cmd,
+                    "auth_mode": auth_mode,
+                    "authenticated": False,
+                    "error": "The official google-colab-cli is not installed; run bash setup-colab.sh to install it.",
+                },
+                is_error=True,
+            )
 
         ver_res = self._run_colab_cli(["version"], auth_mode=auth_mode, timeout_sec=15.0)
         who_res = self._run_colab_cli(["whoami"], auth_mode=auth_mode, timeout_sec=20.0)
         authenticated = bool(who_res["ok"] and not who_res["auth_required"])
-        sessions_text = ""
-        usage_text = ""
-        if authenticated:
-            sess_res = self._run_colab_cli(["sessions"], auth_mode=auth_mode, timeout_sec=20.0)
-            sessions_text = sess_res["stdout"] or sess_res["stderr"]
-            usage_res = self._run_colab_cli(["usage"], auth_mode=auth_mode, timeout_sec=20.0)
-            usage_text = usage_res["stdout"] or usage_res["stderr"]
+        sessions_text, usage_text = self._headless_usage(auth_mode) if authenticated else ("", "")
 
-        payload = {
+        payload: dict[str, Any] = {
             "cli_installed": True,
             "cli_cmd": self.cli_cmd,
             "cli_version": ver_res["stdout"] if ver_res["ok"] else "",
@@ -870,104 +1040,74 @@ class ColabMCPBridge:
         }
         if not authenticated and who_res["stderr"]:
             payload["auth_detail"] = who_res["stderr"][:400]
-        return {
-            "isError": False,
-            "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
-        }
+        return _json_tool_result(payload)
+
+    def _headless_usage(self, auth_mode: str) -> tuple[str, str]:
+        sess_res = self._run_colab_cli(["sessions"], auth_mode=auth_mode, timeout_sec=20.0)
+        usage_res = self._run_colab_cli(["usage"], auth_mode=auth_mode, timeout_sec=20.0)
+        return sess_res["stdout"] or sess_res["stderr"], usage_res["stdout"] or usage_res["stderr"]
 
     def _handle_colab_gpu_run(self, args: dict[str, Any]) -> dict[str, Any]:
         auth_mode = self._resolve_auth_mode(args)
         code = args.get("code")
         script_path_raw = str(args.get("script_path") or "").strip()
-        if (code is None or str(code) == "") and not script_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "colab_gpu_run requires either code or script_path."}]}
-        if code and script_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "Provide only one of code or script_path."}]}
-
+        err = _source_error(code, script_path_raw, "colab_gpu_run", "script_path")
+        if err:
+            return _error_result(err)
         gpu, tpu, accel_err = self._validate_accelerator(args)
         if accel_err:
-            return {"isError": True, "content": [{"type": "text", "text": accel_err}]}
+            return _error_result(accel_err)
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=600.0, min_sec=15.0, max_sec=3600.0)
-        keep = bool(args.get("keep", False))
-        high_mem = bool(args.get("high_mem", False))
-        session = str(args.get("session") or "").strip()
+        subargs = _gpu_run_subargs(args, timeout_sec, gpu, tpu)
+        return self._run_gpu_script(args, subargs, auth_mode, timeout_sec, gpu, tpu)
 
-        subargs = ["run", "--timeout", str(int(timeout_sec))]
-        if session:
-            subargs.extend(["-s", session])
-        if gpu:
-            subargs.extend(["--gpu", gpu])
-        if tpu:
-            subargs.extend(["--tpu", tpu])
-        if high_mem:
-            subargs.append("--high-mem")
-        if keep:
-            subargs.append("--keep")
-
-        env_map = args.get("env")
-        if isinstance(env_map, dict):
-            for k, v in env_map.items():
-                ks = str(k).strip()
-                if ks:
-                    subargs.extend(["--env", f"{ks}={v}"])
-
+    def _run_gpu_script(
+        self,
+        args: dict[str, Any],
+        subargs: list[str],
+        auth_mode: str,
+        timeout_sec: float,
+        gpu: str,
+        tpu: str,
+    ) -> dict[str, Any]:
+        script_path_raw = str(args.get("script_path") or "").strip()
         temp_script: Path | None = None
         try:
-            if script_path_raw:
-                script_p = Path(script_path_raw).expanduser()
-                if not script_p.is_file():
-                    return {"isError": True, "content": [{"type": "text", "text": f"Local script not found: {script_p}"}]}
-                target_script = str(script_p)
-            else:
-                fd, tmp_name = tempfile.mkstemp(prefix="geminidock-colab-", suffix=".py")
-                os.chmod(tmp_name, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(str(code))
-                temp_script = Path(tmp_name)
-                target_script = tmp_name
-
+            target_script, temp_script = _script_target(args.get("code"), script_path_raw)
+            if target_script is None:
+                return _error_result(f"Local script not found: {Path(script_path_raw).expanduser()}")
             subargs.append(target_script)
-            script_args = args.get("script_args")
-            if isinstance(script_args, list):
-                subargs.extend(str(x) for x in script_args)
+            subargs.extend(_script_args(args))
 
             res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=timeout_sec + 60.0)
-            extra = {
+            extra: dict[str, Any] = {
                 "accelerator": gpu or tpu or "CPU",
-                "vm_released": (not keep) and res["ok"],
+                "vm_released": (not args.get("keep")) and res["ok"],
             }
+            session = str(args.get("session") or "").strip()
             if session:
                 extra["session"] = session
             return self._format_cli_tool_result(res, auth_mode=auth_mode, extra=extra)
         finally:
             if temp_script is not None:
-                try:
+                with contextlib.suppress(OSError):
                     temp_script.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     def _handle_colab_session_new(self, args: dict[str, Any]) -> dict[str, Any]:
         auth_mode = self._resolve_auth_mode(args)
         session = str(args.get("session") or "").strip()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session (use a short name such as gpu1)."}]}
+            return _error_result("Missing required parameter session (use a short name such as gpu1).")
         gpu, tpu, accel_err = self._validate_accelerator(args)
         if accel_err:
-            return {"isError": True, "content": [{"type": "text", "text": accel_err}]}
+            return _error_result(accel_err)
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=180.0, min_sec=15.0, max_sec=600.0)
-        subargs = ["new", "-s", session]
-        if gpu:
-            subargs.extend(["--gpu", gpu])
-        if tpu:
-            subargs.extend(["--tpu", tpu])
-        if bool(args.get("high_mem", False)):
-            subargs.append("--high-mem")
-
+        subargs = _session_new_subargs(args, session, gpu, tpu)
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=timeout_sec)
         extra: dict[str, Any] = {"session": session, "accelerator": gpu or tpu or "CPU"}
-        if not res["ok"] and ("400" in res["stderr"] or "400" in res["stdout"]) and (gpu or tpu):
+        if _quota_hint_needed(res, gpu or tpu):
             extra["hint"] = f"The account may not have {gpu or tpu} quota enabled; use gpu='T4' or omit gpu to use CPU."
         return self._format_cli_tool_result(res, auth_mode=auth_mode, extra=extra)
 
@@ -975,21 +1115,21 @@ class ColabMCPBridge:
         auth_mode = self._resolve_auth_mode(args)
         session = str(args.get("session") or "").strip()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session."}]}
+            return _error_result("Missing required parameter session.")
         code = args.get("code")
         file_path_raw = str(args.get("file_path") or "").strip()
-        if (code is None or str(code) == "") and not file_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "colab_session_exec requires either code or file_path."}]}
-        if code and file_path_raw:
-            return {"isError": True, "content": [{"type": "text", "text": "Provide only one of code or file_path."}]}
+        err = _source_error(code, file_path_raw, "colab_session_exec", "file_path")
+        if err:
+            return _error_result(err)
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=600.0, min_sec=15.0, max_sec=3600.0)
-        subargs = ["exec", "-s", session, "--timeout", str(int(timeout_sec))]
+        timeout_int = int(timeout_sec)
+        subargs = ["exec", "-s", session, "--timeout", str(timeout_int)]
         stdin_text: str | None = None
         if file_path_raw:
             fp = Path(file_path_raw).expanduser()
             if not fp.is_file():
-                return {"isError": True, "content": [{"type": "text", "text": f"Local file not found: {fp}"}]}
+                return _error_result(f"Local file not found: {fp}")
             subargs.extend(["-f", str(fp)])
         else:
             stdin_text = str(code)
@@ -997,13 +1137,7 @@ class ColabMCPBridge:
         output_image = str(args.get("output_image") or "").strip()
         if output_image:
             subargs.extend(["--output-image", str(Path(output_image).expanduser())])
-
-        env_map = args.get("env")
-        if isinstance(env_map, dict):
-            for k, v in env_map.items():
-                ks = str(k).strip()
-                if ks:
-                    subargs.extend(["--env", f"{ks}={v}"])
+        subargs.extend(_env_flags(args.get("env")))
 
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, stdin_text=stdin_text, timeout_sec=timeout_sec + 30.0)
         return self._format_cli_tool_result(res, auth_mode=auth_mode, extra={"session": session})
@@ -1023,38 +1157,14 @@ class ColabMCPBridge:
         session = str(args.get("session") or "").strip()
         action = str(args.get("action") or "").strip().lower()
         if not session:
-            return {"isError": True, "content": [{"type": "text", "text": "Missing required parameter session."}]}
-        if action not in ("ls", "upload", "download", "rm", "install"):
-            return {"isError": True, "content": [{"type": "text", "text": f"Unsupported action: {action} (supported: ls/upload/download/rm/install)."}]}
+            return _error_result("Missing required parameter session.")
+        if action not in FILE_ACTIONS:
+            return _error_result(f"Unsupported action: {action} (supported: ls/upload/download/rm/install).")
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=300.0, min_sec=15.0, max_sec=1800.0)
-        local_path = str(args.get("local_path") or "").strip()
-        remote_path = str(args.get("remote_path") or "").strip()
-
-        if action == "ls":
-            subargs = ["ls", "-s", session]
-            if remote_path:
-                subargs.append(remote_path)
-        elif action == "upload":
-            if not local_path or not remote_path:
-                return {"isError": True, "content": [{"type": "text", "text": "upload requires local_path and remote_path."}]}
-            lp = Path(local_path).expanduser()
-            if not lp.is_file():
-                return {"isError": True, "content": [{"type": "text", "text": f"Local file to upload not found: {lp}"}]}
-            subargs = ["upload", "-s", session, str(lp), remote_path]
-        elif action == "download":
-            if not remote_path or not local_path:
-                return {"isError": True, "content": [{"type": "text", "text": "download requires remote_path and local_path."}]}
-            subargs = ["download", "-s", session, remote_path, str(Path(local_path).expanduser())]
-        elif action == "rm":
-            if not remote_path:
-                return {"isError": True, "content": [{"type": "text", "text": "rm requires remote_path."}]}
-            subargs = ["rm", "-s", session, remote_path]
-        else:  # install
-            pkgs = args.get("packages")
-            if not isinstance(pkgs, list) or not [str(p).strip() for p in pkgs if str(p).strip()]:
-                return {"isError": True, "content": [{"type": "text", "text": "install requires a non-empty packages list."}]}
-            subargs = ["install", "-s", session] + [str(p).strip() for p in pkgs if str(p).strip()]
+        subargs, err = _file_op_subargs(action, session, args)
+        if err:
+            return _error_result(err)
 
         res = self._run_colab_cli(subargs, auth_mode=auth_mode, timeout_sec=timeout_sec)
         return self._format_cli_tool_result(res, auth_mode=auth_mode, extra={"session": session, "action": action})
@@ -1115,7 +1225,7 @@ class ColabMCPBridge:
             "upstream_cmd": self.upstream_cmd,
             "headless_cli_installed": self._cli_exists(),
             "headless_cli_cmd": self.cli_cmd,
-            "connected": len(unlocked) > 0,
+            "connected": bool(unlocked),
             "unlocked_tool_count": len(unlocked),
             "unlocked_tools": [t["name"] for t in unlocked],
             "all_upstream_tools": [t["name"] for t in upstream_tools],
@@ -1136,7 +1246,7 @@ class ColabMCPBridge:
             return {"isError": True, "content": [{"type": "text", "text": f"Failed to get the Colab tool list: {exc}"}]}
         unlocked = self._unlocked_tools_from(upstream_tools)
         payload = {
-            "connected": len(unlocked) > 0,
+            "connected": bool(unlocked),
             "unlocked_tool_count": len(unlocked),
             "tools": [self._summarize_tool(t) for t in upstream_tools],
             "hint": (
@@ -1150,10 +1260,9 @@ class ColabMCPBridge:
     def _handle_colab_connect(self, args: dict[str, Any]) -> dict[str, Any]:
         ok, err = self.ensure_started()
         if not ok:
-            return {"isError": True, "content": [{"type": "text", "text": err}]}
+            return _error_result(err)
 
         timeout_sec = self._clamp_timeout(args.get("timeout_sec"), default_sec=75.0, min_sec=15.0, max_sec=180.0)
-
         self._list_changed_event.clear()
         try:
             resp = self._rpc_upstream(
@@ -1162,10 +1271,9 @@ class ColabMCPBridge:
                 timeout_sec=timeout_sec,
             )
         except Exception as exc:
-            return {"isError": True, "content": [{"type": "text", "text": f"Failed to connect to Colab: {exc}"}]}
-
+            return _error_result(f"Failed to connect to Colab: {exc}")
         if "error" in resp:
-            return {"isError": True, "content": [{"type": "text", "text": f"open_colab_browser_connection returned an error: {resp['error']}"}]}
+            return _error_result(f"open_colab_browser_connection returned an error: {resp['error']}")
 
         call_result = resp.get("result") or {}
         self._list_changed_event.wait(timeout=1.0)
@@ -1174,31 +1282,9 @@ class ColabMCPBridge:
             upstream_tools = self._refresh_upstream_tools(timeout_sec=8.0)
         except Exception:
             upstream_tools = list(self._cached_upstream_tools)
-
         unlocked = self._unlocked_tools_from(upstream_tools)
-        raw_text = ""
-        for item in call_result.get("content") or []:
-            if isinstance(item, dict) and item.get("type") == "text":
-                raw_text += str(item.get("text") or "")
-        structured = call_result.get("structuredContent") or {}
-        reported_ok = (structured.get("result") is True) or (raw_text.strip().lower() == "true")
-        connected = len(unlocked) > 0 or reported_ok
-
-        payload = {
-            "connected": connected,
-            "message": (
-                f"Connected the Google Colab session in the browser; unlocked {len(unlocked)} Notebook tools. "
-                "Call them directly with colab_call_tool(name=..., arguments=...)."
-                if connected
-                else "Could not complete the Colab browser connection before the timeout. In the Colab tab that just opened, sign in to your Google account and click allow, then call colab_connect again."
-            ),
-            "unlocked_tool_count": len(unlocked),
-            "tools": [self._summarize_tool(t) for t in unlocked],
-        }
-        return {
-            "isError": not connected,
-            "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}],
-        }
+        connected = bool(unlocked) or _call_result_true(call_result)
+        return _json_tool_result(_connect_payload(connected, unlocked), is_error=not connected)
 
     def _handle_colab_call_tool(self, args: dict[str, Any]) -> dict[str, Any]:
         tool_name = str(args.get("name") or "").strip()
@@ -1248,6 +1334,35 @@ class ColabMCPBridge:
             return result
         return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]}
 
+    def _tool_handler(self, name: str, args: dict[str, Any]):
+        """A zero-argument callable for a bridge tool name, or None for an upstream tool."""
+        handlers = {
+            "colab_headless_status": lambda: self._handle_colab_headless_status(args),
+            "colab_gpu_run": lambda: self._handle_colab_gpu_run(args),
+            "colab_session_new": lambda: self._handle_colab_session_new(args),
+            "colab_session_exec": lambda: self._handle_colab_session_exec(args),
+            "colab_session_stop": lambda: self._handle_colab_session_stop(args),
+            "colab_file_op": lambda: self._handle_colab_file_op(args),
+            "colab_connect": lambda: self._handle_colab_connect(args),
+            "colab_status": self._handle_colab_status,
+            "colab_list_tools": self._handle_colab_list_tools,
+            "colab_call_tool": lambda: self._handle_colab_call_tool(args),
+        }
+        return handlers.get(name)
+
+    def _handle_tools_call(self, req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
+        name = str(params.get("name") or "")
+        if not name:
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Missing tool name"}}
+        args = params.get("arguments") or {}
+        if not isinstance(args, dict):
+            args = {}
+        handler = self._tool_handler(name, args)
+        if handler is None:
+            t_sec = 75.0 if name == "open_colab_browser_connection" else 300.0
+            return _rpc_result(req_id, self._forward_upstream_tool(name, args, timeout_sec=t_sec))
+        return _rpc_result(req_id, handler())
+
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
         method = req.get("method")
         req_id = req.get("id")
@@ -1255,62 +1370,22 @@ class ColabMCPBridge:
 
         if method == "notifications/initialized" or req_id is None:
             return None
-
         if method == "initialize":
             self.ensure_started()
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
+            return _rpc_result(
+                req_id,
+                {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {"tools": {"listChanged": True}},
                     "serverInfo": SERVER_INFO,
                 },
-            }
-
+            )
         if method == "ping":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {}}
-
+            return _rpc_result(req_id, {})
         if method == "tools/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"tools": self._merged_tools_list()},
-            }
-
+            return _rpc_result(req_id, {"tools": self._merged_tools_list()})
         if method == "tools/call":
-            name = str(params.get("name") or "")
-            args = params.get("arguments") or {}
-            if not isinstance(args, dict):
-                args = {}
-
-            if name == "colab_headless_status":
-                res = self._handle_colab_headless_status(args)
-            elif name == "colab_gpu_run":
-                res = self._handle_colab_gpu_run(args)
-            elif name == "colab_session_new":
-                res = self._handle_colab_session_new(args)
-            elif name == "colab_session_exec":
-                res = self._handle_colab_session_exec(args)
-            elif name == "colab_session_stop":
-                res = self._handle_colab_session_stop(args)
-            elif name == "colab_file_op":
-                res = self._handle_colab_file_op(args)
-            elif name == "colab_connect":
-                res = self._handle_colab_connect(args)
-            elif name == "colab_status":
-                res = self._handle_colab_status()
-            elif name == "colab_list_tools":
-                res = self._handle_colab_list_tools()
-            elif name == "colab_call_tool":
-                res = self._handle_colab_call_tool(args)
-            elif name:
-                t_sec = 75.0 if name == "open_colab_browser_connection" else 300.0
-                res = self._forward_upstream_tool(name, args, timeout_sec=t_sec)
-            else:
-                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Missing tool name"}}
-            return {"jsonrpc": "2.0", "id": req_id, "result": res}
-
+            return self._handle_tools_call(req_id, params)
         return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
