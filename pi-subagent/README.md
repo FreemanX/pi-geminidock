@@ -21,7 +21,7 @@ install each target.
 | `~/.local/share/geminidock/pi-subagent/` | A copy of this directory: the core, the `pi-gemini` CLI and the brief template. |
 | `~/.local/bin/pi-gemini` | A symlink into the installed copy. |
 | `~/.pi/agent/extensions/gemini-dock` | The extension that registers the `gemini` tool and `/gemini`. |
-| `~/.agents/skills/gemini/SKILL.md` | The skill. The main session and every workflow child discover it here. |
+| `~/.pi/agent/skills/gemini/SKILL.md` | The skill, in pi's own user skills directory. The main session and every workflow child discover it here. |
 | `~/.pi/agent/subagents/gemini.md` | The role for workflow children. |
 
 `~/.pi/agent` is `<agentDir>`; substitute your own when pi runs with `--agent-dir`.
@@ -37,8 +37,8 @@ ln -sf "$INSTALL/pi-gemini" ~/.local/bin/pi-gemini
 mkdir -p ~/.pi/agent/extensions/gemini-dock
 cp -R pi-subagent/extensions/. ~/.pi/agent/extensions/gemini-dock/
 
-mkdir -p ~/.agents/skills/gemini ~/.pi/agent/subagents
-cp pi-subagent/skills/gemini/SKILL.md ~/.agents/skills/gemini/SKILL.md
+mkdir -p ~/.pi/agent/skills/gemini ~/.pi/agent/subagents
+cp pi-subagent/skills/gemini/SKILL.md ~/.pi/agent/skills/gemini/SKILL.md
 cp pi-subagent/role/gemini.md ~/.pi/agent/subagents/gemini.md
 ```
 

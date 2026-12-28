@@ -136,9 +136,15 @@ extensions: ~/.pi/agent/extensions/gemini-dock/index.ts
 
 **The skill needs no wiring at all.** `resolveChildResources` returns `skills: []` — always
 empty (`allowlist.ts:124-153`) — and the runner passes no `--no-skills` to the child, so
-pi's normal skill discovery applies. That includes the Agent Skills location
-`~/.agents/skills/` (`docs/skills.md:61`). A skill placed there is discovered by the main
-session **and** by every workflow child.
+pi's normal skill discovery applies to children. The skill lives in pi's own user skills
+directory, `<agentDir>/skills/`; the Agent Skills location `~/.agents/skills/`
+(`docs/skills.md:59-61`) is an additional place it would also be found. A skill in either
+is discovered by the main session **and** by every workflow child. Verified at both
+locations: a workflow child with the `gemini` role lists the skill, naming the path that
+holds it.
+
+Put it in pi's own directory, not both — a duplicate name is a collision, and discovery
+keeps the first and warns (`docs/skills.md:85`).
 
 Do **not** use `children.json` for either: it is read from inside the package
 (`allowlist.ts:118`) and is lost on update.
@@ -589,7 +595,8 @@ Install (out-of-tree, mirroring the existing pattern):
   (`install.sh:8`).
 - `~/.local/bin/pi-gemini` — symlink into the installed copy (`install.sh:248` pattern).
 - The extension: `~/.pi/agent/extensions/gemini-dock` (or a pi package).
-- The skill: `~/.agents/skills/gemini/SKILL.md`.
+- The skill: `~/.pi/agent/skills/gemini/SKILL.md` — pi's own user skills directory
+  (`<agentDir>/skills/`), not the Agent Skills location.
 - The role: `<agentDir>/subagents/gemini.md`.
 
 No file outside `pi-subagent/` in the repository is modified.
