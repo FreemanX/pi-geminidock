@@ -1,0 +1,93 @@
+# pi-subagent: Gemini as a pi tool
+
+`pi-subagent` gives the pi agent a `gemini` tool. The tool runs one task in the local
+Gemini.app (Task mode) and returns the outcome, so pi can delegate reading-intensive or
+generative work without any change to the workflow harness.
+
+- **Tool** `gemini` - one call in, one result out.
+- **Command** `/gemini` - send a task to Gemini by hand.
+- **Skill** `gemini` - when to use the tool, when not, and its limits.
+- **Role** `gemini` - gives a workflow child the tool.
+
+The design and the exact interfaces are in `docs/design-pi-subagent.md`.
+
+## Install
+
+Everything lives out of tree, so a pi update does not remove it. Copy the directory once, then
+install each target.
+
+| Target | What it is |
+|---|---|
+| `~/.local/share/geminidock/pi-subagent/` | A copy of this directory: the core, the `pi-gemini` CLI and the brief template. |
+| `~/.local/bin/pi-gemini` | A symlink into the installed copy. |
+| `~/.pi/agent/extensions/gemini-dock` | The extension that registers the `gemini` tool and `/gemini`. |
+| `~/.agents/skills/gemini/SKILL.md` | The skill. The main session and every workflow child discover it here. |
+| `~/.pi/agent/subagents/gemini.md` | The role for workflow children. |
+
+`~/.pi/agent` is `<agentDir>`; substitute your own when pi runs with `--agent-dir`.
+
+```bash
+INSTALL=~/.local/share/geminidock/pi-subagent
+mkdir -p "$INSTALL"
+cp -R pi-subagent/. "$INSTALL/"
+
+mkdir -p ~/.local/bin
+ln -sf "$INSTALL/pi-gemini" ~/.local/bin/pi-gemini
+
+mkdir -p ~/.pi/agent/extensions/gemini-dock
+cp -R pi-subagent/extensions/. ~/.pi/agent/extensions/gemini-dock/
+
+mkdir -p ~/.agents/skills/gemini ~/.pi/agent/subagents
+cp pi-subagent/skills/gemini/SKILL.md ~/.agents/skills/gemini/SKILL.md
+cp pi-subagent/role/gemini.md ~/.pi/agent/subagents/gemini.md
+```
+
+The extension can also be installed as a pi package instead of a copy.
+
+## Usage
+
+The agent calls the `gemini` tool; the user can call `/gemini <task>`. Both run one Gemini task
+and return the outcome. A workflow child gets the tool through the `gemini` role:
+
+```
+const review = await agent("Review the auth module for correctness.", { role: "gemini" });
+```
+
+Give Gemini a brief, not a one-line query: it is an autonomous agent and plans its own steps.
+Set `model` to pick a Gemini model; with no model, the app default (`GEMINI_APP_DEFAULT_MODEL`)
+or the current UI model applies. Model names are not discoverable today, so pass a name you
+know; an unknown name fails and the switchable list comes back in the message.
+
+Treat the result as input. Read it, decide what to keep, and do the copy, edit and commit
+yourself: **Gemini writes, the main agent commits.**
+
+## Security caveat
+
+The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent* so
+all its children work. That grant is therefore usually wider than the project: Gemini can read
+sibling projects. This is an **instruction-level boundary, not a sandbox**.
+
+Three layers reduce the risk:
+
+1. The brief names the allowed `paths` and forbids reading outside them.
+2. The default acceptance asks every claim to cite a path that exists in the project.
+3. Link the **project** instead of the parent to narrow the grant to exactly that folder:
+   `gemini-app-run resolve-mount --dir <project>` then returns `exact`. Use the per-project link
+   for a sensitive repository; the cost is one Connected-Folder entry and one pool per project.
+
+## Pool provisioning
+
+Dispatch is serialized behind one lock, so a wide fan-out is a queued fan-out: N calls dispatch
+in sequence, then run with as much concurrency as one GUI app provides. Create the slots before
+fanning out, and keep the concurrency at or below the free slot count:
+
+```bash
+gemini-app-run prepare-pool --dir <linked-parent> --count N
+```
+
+Pool slots are real conversations in the Gemini sidebar and accumulate; the reuse engine leaves
+your own normal chats alone.
+
+## Manual override
+
+The model may not load the skill on its own. Force it with `/skill:gemini`.
