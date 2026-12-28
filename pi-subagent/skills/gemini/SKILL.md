@@ -20,22 +20,28 @@ Route reading-intensive or generative work to `gemini`:
 - Summarising long text, translation.
 - Read-only code review and feedback over the linked folder.
 - Cleaning or parsing unstructured data.
+- Generating an image or another media file. Ask for it in the brief and name the file; Gemini
+  generates it and saves it into the task directory, then reports the path in its result.
 
 ## When not to use it
 
 Keep this work on pi. Gemini cannot do it or does it badly:
 
 - Writing or refactoring code, or writing tests.
-- Image, audio or video generation. This tool is text in, text out: it sends a brief and reads
-  back a written result. Gemini.app here is driven in Task mode, which has no image surface,
-  and nothing in the chain handles attachments. For images, use pi's own `codemode` image
-  models instead.
 - Anything that needs the terminal: git, build, package installs.
 - Commands that need credentials (`gh`, `ssh`) or the network (`curl`).
 - Multi-file edits and long-context code work.
 
 Gemini has no terminal and no network. It reads only the folder it was granted, and it returns
 its output as files in a task directory.
+
+## Files it produces
+
+The tool returns the text of `result.md`, but Gemini can also leave other files beside it. Ask
+for a named artifact in the brief and it will write one: an image, a chart, a data file. The
+result then names the path, and you read that path like any other file - an image comes back as
+an image you can see. Those files sit under `.gemini-task/`, which is git-excluded, so **copy an
+artifact you want to keep to a real path yourself**.
 
 ## Write a brief, not a query
 

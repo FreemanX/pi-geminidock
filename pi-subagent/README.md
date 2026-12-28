@@ -54,6 +54,11 @@ const review = await agent("Review the auth module for correctness.", { role: "g
 ```
 
 Give Gemini a brief, not a one-line query: it is an autonomous agent and plans its own steps.
+
+It can also leave files beside its result. Ask for a named artifact in the brief - an image, a
+chart, a data file - and the result names the path; read it like any other file, and an image
+comes back as an image you can see. Artifacts land under `.gemini-task/`, which is git-excluded,
+so copy one out to a real path if you want to keep it.
 Set `model` to pick a Gemini model; with no model, the app default (`GEMINI_APP_DEFAULT_MODEL`)
 or the current UI model applies. Model names are not discoverable today, so pass a name you
 know; an unknown name fails and the switchable list comes back in the message.
@@ -64,10 +69,9 @@ yourself: **Gemini writes, the main agent commits.**
 ## Context cost
 
 The extension is always-on context. Measured in the same session against a clean baseline, the
-`gemini` tool and the `/gemini` command add **228 prompt tokens** (2960 with, 2732 without;
-reproduced on two runs). The skill adds only its frontmatter, because its body is read on
-demand. Total always-on cost is therefore roughly 290-310 tokens, inside the design's 250-380
-estimate.
+`gemini` tool and the `/gemini` command add **250 prompt tokens** (2986 with, 2736 without). The
+skill adds only its frontmatter, because its body is read on demand. Total always-on cost is
+therefore roughly 310-330 tokens, inside the design's 250-380 estimate.
 
 ## Security caveat
 

@@ -46,6 +46,13 @@ agent converses with; one call in, one result out.
 - Summarising long text, translation
 - **Code review and feedback — read-only over the linked folder**
 - **Cleaning / parsing unstructured data**
+- **Image or media generation, saved as a file.** The tool is an agent harness, not a text API:
+  Gemini writes files, so the brief can name an artifact (an image, a chart, a data file) and
+  Gemini will produce and save it in the task directory, reporting the path in `result.md`.
+  Verified end to end: a watercolour brief returned a real 864x1152 PNG (1,673,483 bytes) whose
+  size and dimensions matched what Gemini reported, and the agent read it back as an image.
+  No pipeline change was needed — an earlier revision of this section wrongly called this out of
+  scope because `gemini-app-run` and the helper carry no image plumbing; they do not need any.
 
 **Keep on pi** (Gemini cannot do these or does them badly):
 
@@ -533,10 +540,9 @@ long calls prove disruptive (§13).
 | `gemini` role (workflow children only) | 0 in the main session | a child's cost, per call |
 | Core, CLI, brief template | 0 | separate process |
 
-**Measured: the tool and `/gemini` add 228 prompt tokens** (2960 with, 2732 without, two
-runs), so the total with the skill frontmatter is roughly 290-310, inside the 250-380
-estimate. Recorded in the README. No `promptGuidelines`: the discipline lives in the skill
-(§10).
+**Measured: the tool and `/gemini` add 250 prompt tokens** (2986 with, 2736 without), so the
+total with the skill frontmatter is roughly 310-330, inside the 250-380 estimate. Recorded in
+the README. No `promptGuidelines`: the discipline lives in the skill (§10).
 
 If the measurement is too high, the fallback is `deferred` exposure plus `tool_search`; that
 trades discoverability for context.
