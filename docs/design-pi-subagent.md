@@ -394,7 +394,9 @@ Gemini's files are inputs. The main agent reads them and does the copy/edit/comm
 
 The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent*
 so all children work. So Gemini can read sibling projects. This is an instruction-level, not
-sandbox-level, boundary. Three layers:
+sandbox-level, boundary. Confirmed on this machine: `resolve-mount --dir <a project under
+~/Projects>` returns `folder_mode: "parent"` with `mount_dir: /Users/example/Projects`, so a
+task in one project can read every sibling. Three layers:
 
 1. The brief names the allowed paths and forbids reading outside them (§4.2).
 2. The default acceptance asks every claim to cite an in-project path — a weak but real
