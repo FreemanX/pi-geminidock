@@ -57,12 +57,16 @@ const jiti = createJiti(import.meta.url, {
 const extension = await jiti.import(extensionPath);
 const registered = { tools: [], commands: [], events: [] };
 const sent = [];
+const sentOptions = [];
 const notices = [];
 const pi = {
 	registerTool: (tool) => registered.tools.push(tool),
 	registerCommand: (name, options) => registered.commands.push({ name, options }),
 	on: (event) => registered.events.push(event),
-	sendUserMessage: (text) => sent.push(text),
+	sendUserMessage: (text, options) => {
+		sent.push(text);
+		sentOptions.push(options);
+	},
 };
 extension.default(pi);
 
@@ -89,9 +93,9 @@ console.log("\nSchema and registration:");
 check("gemini tool registered", Boolean(gemini));
 check("exposure is direct", gemini?.exposure === "direct", String(gemini?.exposure));
 check(
-	"exactly the four parameters from the design",
+	"exactly the five parameters from the design",
 	JSON.stringify(Object.keys(gemini?.parameters.properties ?? {}).sort()) ===
-		JSON.stringify(["deliverable", "model", "paths", "task"]),
+		JSON.stringify(["deliverable", "model", "new_chat", "paths", "task"]),
 	Object.keys(gemini?.parameters.properties ?? {}).join(","),
 );
 check("task is required", JSON.stringify(gemini?.parameters.required ?? []) === JSON.stringify(["task"]));
@@ -111,10 +115,12 @@ if (command) {
 	await command.options.handler("research the pi extension API", commandCtx);
 	check("args are forwarded to a user turn", sent.length === 1 && sent[0].includes("research the pi extension API"), sent[0]);
 	check("the forwarded turn names the gemini tool", sent[0].includes("gemini tool"), sent[0]);
+	check("the forwarded turn loads the skill first", sent[0].startsWith("/skill:gemini "), sent[0]);
+	check("the skill command is expanded", sentOptions[0]?.expandPromptTemplates === true, JSON.stringify(sentOptions[0]));
 }
 
 function makeCtx(cwd) {
-	return { cwd };
+	return { cwd, sessionManager: { getSessionId: () => "session-1" } };
 }
 
 /** Run the tool with a fake CLI mode and return { result, updates, argv }. */
@@ -171,6 +177,19 @@ async function scenarioMap() {
 	check("argv passes the deliverable", argv.includes("--deliverable A one-page summary"), argv);
 	check("argv repeats --path", argv.includes("--path README.md") && argv.includes("--path docs"), argv);
 	check("model=default omits --model", !argv.includes("--model"), argv);
+	check("argv passes the pi session id", argv.includes("--session-id session-1"), argv);
+	check("no new_chat means no --new-chat flag", !argv.includes("--new-chat"), argv);
+	check("text names the chat and that it is new", result.content[0]?.text?.includes("chat c-1 (new chat for this session)"), result.content[0]?.text);
+
+	// new_chat=true asks the CLI for a fresh chat.
+	const second = await runTool({
+		mode: "done",
+		params: { task: "Another task", new_chat: true },
+		cwd: dir,
+		env: { FAKE_ARGV_LOG: argvLog },
+	});
+	check("new_chat=true passes --new-chat", second.argv.includes("--new-chat"), second.argv);
+	check("new_chat still passes the session id", second.argv.includes("--session-id session-1"), second.argv);
 }
 
 async function scenarioError() {
@@ -309,6 +328,7 @@ async function scenarioSkillDrift() {
 		...Object.keys(gemini.parameters.properties),
 		"gemini",
 		"gemini-app-run",
+		"gemini-ax-helper",
 		"prepare-pool",
 		"codemode",
 		"gh",

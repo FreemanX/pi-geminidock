@@ -2,7 +2,8 @@
 """pi-gemini: CLI over gemini_core.
 
   pi-gemini run    --dir <project> --task <text> [--deliverable <text>] [--path <p>]...
-                   [--instructions <text>] [--model <name>] [--timeout-min N] [--json]
+                   [--instructions <text>] [--model <name>] [--timeout-min N]
+                   [--session-id <id>] [--new-chat] [--json]
   pi-gemini isolate --dir <project> [--tracked] [--json]
   pi-gemini status [--task-id <id>] [--all] [--json]
 
@@ -46,6 +47,8 @@ def cmd_run(args) -> int:
         paths=list(args.paths),
         instructions=args.instructions,
         model=args.model,
+        session_id=args.session_id,
+        new_chat=args.new_chat,
     )
     try:
         outcome = gemini_core.run(spec, timeout_min=args.timeout_min)
@@ -109,6 +112,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--path", action="append", default=[], dest="paths", help="a path Gemini may read; repeatable")
     run_p.add_argument("--instructions", default="", help="extra constraints appended to the brief")
     run_p.add_argument("--model", default=None, help="default, or a Gemini model name")
+    run_p.add_argument("--session-id", default="", help="the pi session id; one Gemini chat is kept per session")
+    run_p.add_argument("--new-chat", action="store_true", help="open a new Gemini chat instead of continuing the session's chat")
     run_p.add_argument("--timeout-min", type=int, default=15, help="minutes to wait for DONE (default 15)")
     run_p.add_argument("--json", action="store_true", help="print the Outcome JSON object")
     run_p.set_defaults(func=cmd_run)

@@ -102,6 +102,14 @@ EXIT_11_LOCK_NEEDLES = (
     "unlock the screen",
 )
 
+# gemini-app-run exits 18 when the conversation a follow-up named cannot take the
+# task. A chat that is gone is forgotten and replaced once (see run()); a chat
+# that is still finishing its last turn is waited for, then reported.
+CONV_MISSING_NEEDLE = "was not found or is unavailable"
+CONV_BUSY_NEEDLE = "is still running"
+CONV_BUSY_WAIT_SEC = 10
+CONV_BUSY_RETRIES = 12
+
 # Documented exit codes other than 0 and 13 (design section 7):
 # code -> (status, retryable, message).
 EXIT_CODES = {
@@ -140,6 +148,18 @@ EXIT_CODES = {
         True,
         "a confirmation card is waiting in Gemini.app; answer it, then continue "
         "with --conv-id.",
+    ),
+    18: (
+        "error",
+        True,
+        "this session's Gemini chat cannot take the task: it is still running or no "
+        "longer usable. Wait for the running task, or pass new_chat: true to start a "
+        "new chat.",
+    ),
+    19: (
+        "error",
+        True,
+        "this session's Gemini chat was lost; pass new_chat: true to start a new chat.",
     ),
     124: (
         "partial",
@@ -180,6 +200,8 @@ class TaskSpec:
     paths: list[str] = ()
     instructions: str = ""
     model: str | None = None
+    session_id: str = ""
+    new_chat: bool = False
 
 
 @dataclass
@@ -193,6 +215,7 @@ class Outcome:
     message: str = ""
     retryable: bool = False
     isolation: IsolationResult | None = None
+    chat_action: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -205,6 +228,7 @@ class Outcome:
             "message": self.message,
             "retryable": self.retryable,
             "isolation": self.isolation.to_dict() if self.isolation is not None else None,
+            "chat_action": self.chat_action,
         }
 
 
@@ -216,10 +240,72 @@ def resolve_bin() -> Path:
     return Path(os.path.expanduser(DEFAULT_GEMINI_APP_RUN))
 
 
+def state_dir() -> Path:
+    """Where gemini-app-run keeps its state (conv pool, task records, pi chats)."""
+    raw = os.environ.get("GEMINI_APP_RUN_STATE_DIR", "").strip() or DEFAULT_STATE_DIR
+    return Path(raw).expanduser()
+
+
 def task_state_dir() -> Path:
     """Where gemini-app-run keeps its per-task state JSON files."""
-    raw = os.environ.get("GEMINI_APP_RUN_STATE_DIR", "").strip() or DEFAULT_STATE_DIR
-    return Path(raw).expanduser() / "tasks"
+    return state_dir() / "tasks"
+
+
+# --- session chat (design section 3.3) --------------------------------------
+
+SESSION_STORE_NAME = "pi_sessions.json"
+
+
+def _session_store_path() -> Path:
+    return state_dir() / SESSION_STORE_NAME
+
+
+def _load_session_chats() -> dict:
+    try:
+        data = json.loads(_session_store_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    chats = data.get("chats") if isinstance(data, dict) else None
+    return chats if isinstance(chats, dict) else {}
+
+
+def _save_session_chats(chats: dict) -> None:
+    """Write the store atomically; a state-dir error costs only a fresh chat."""
+    path = _session_store_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".pi_sessions-", dir=str(path.parent))
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"chats": chats}, handle, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def session_chat(session_id: str) -> str:
+    """The Gemini conversation bound to this pi session, or "" when there is none."""
+    entry = _load_session_chats().get(str(session_id or ""))
+    if isinstance(entry, dict):
+        return str(entry.get("conv_id") or "")
+    return ""
+
+
+def remember_session_chat(session_id: str, conv_id: str) -> None:
+    sid = str(session_id or "")
+    cid = str(conv_id or "")
+    if not sid or not cid:
+        return
+    chats = _load_session_chats()
+    chats[sid] = {"conv_id": cid, "updated": int(time.time())}
+    _save_session_chats(chats)
+
+
+def forget_session_chat(session_id: str) -> None:
+    sid = str(session_id or "")
+    chats = _load_session_chats()
+    if sid in chats:
+        del chats[sid]
+        _save_session_chats(chats)
 
 
 # --- isolation (design section 5) -------------------------------------------
@@ -648,7 +734,7 @@ def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome:
     with tempfile.TemporaryDirectory(prefix="pi-gemini-brief-") as brief_dir:
         brief_path = Path(brief_dir) / "brief.md"
         brief_path.write_text(brief_text, encoding="utf-8")
-        cmd = [
+        base_cmd = [
             str(bin_path),
             "--dir", str(project),
             "--brief", str(brief_path),
@@ -657,10 +743,56 @@ def run(spec: TaskSpec, *, timeout_min: int, on_progress=None) -> Outcome:
         ]
         model = select_model(spec.model)
         if model:
-            cmd += ["--model", model]
-        code, stdout, stderr = _dispatch(cmd, on_progress)
+            base_cmd += ["--model", model]
+
+        def command(conv: str, open_new: bool) -> list:
+            cmd = list(base_cmd)
+            if conv:
+                cmd += ["--conv-id", conv]
+            elif open_new:
+                cmd += ["--new-chat"]
+            return cmd
+
+        # A pi session keeps one Gemini chat: the first call opens it, later calls
+        # continue it, so context carries over without reusing chats across
+        # sessions. `new_chat` opens a fresh chat for an unrelated task.
+        session_id = str(spec.session_id or "").strip()
+        conv_id = "" if spec.new_chat else (session_chat(session_id) if session_id else "")
+        open_new = spec.new_chat or bool(session_id and not conv_id)
+        chat_action = "reused" if conv_id else ("new" if open_new else "")
+
+        code, stdout, stderr = _dispatch(command(conv_id, open_new), on_progress)
+        # A recorded chat can be gone (app restarted, chat deleted). gemini-app-run
+        # exits 18 for that; forget the binding and open a new chat once.
+        if conv_id and code == 18 and CONV_MISSING_NEEDLE in (stderr or ""):
+            forget_session_chat(session_id)
+            conv_id = ""
+            chat_action = "new"
+            code, stdout, stderr = _dispatch(command("", True), on_progress)
+        # Right after a task writes DONE the chat can still be finishing its turn;
+        # wait for it instead of failing the follow-up.
+        busy_waits = 0
+        while (
+            conv_id
+            and code == 18
+            and CONV_BUSY_NEEDLE in (stderr or "")
+            and busy_waits < CONV_BUSY_RETRIES
+        ):
+            busy_waits += 1
+            if on_progress is not None:
+                on_progress(
+                    f"this session's chat is still finishing its last turn; "
+                    f"waiting ({busy_waits}/{CONV_BUSY_RETRIES})"
+                )
+            if CONV_BUSY_WAIT_SEC > 0:
+                time.sleep(CONV_BUSY_WAIT_SEC)
+            code, stdout, stderr = _dispatch(command(conv_id, False), on_progress)
 
     task_dir = _find_task_dir(project, brief_text, stdout)
     outcome = classify_exit(code, stderr, task_dir)
     outcome.isolation = isolation
-    return _attach_result(outcome, task_dir, stdout, code)
+    outcome = _attach_result(outcome, task_dir, stdout, code)
+    outcome.chat_action = chat_action
+    if session_id and outcome.conv_id:
+        remember_session_chat(session_id, outcome.conv_id)
+    return outcome

@@ -34,12 +34,22 @@ parser.add_argument("--dir")
 parser.add_argument("--brief")
 parser.add_argument("--model")
 parser.add_argument("--timeout")
+parser.add_argument("--conv-id")
+parser.add_argument("--new-chat", action="store_true")
 parser.add_argument("--quality-gate", action="store_true")
 args = parser.parse_args()
 
 record = os.environ.get("FAKE_GEMINI_RECORD", "")
 if record:
     pathlib.Path(record).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+
+if args.conv_id and os.environ.get("FAKE_GEMINI_CONV_MISSING") == "1":
+    sys.stderr.write(
+        f"Error (exit code 18): the original conversation {args.conv_id} was not found "
+        "or is unavailable; cannot follow up, dispatch a new one instead.\\n"
+    )
+    sys.stderr.flush()
+    sys.exit(18)
 
 project = pathlib.Path(args.dir)
 task_dir = project / ".gemini-task" / "''' + FAKE_TASK_ID + '''"
@@ -200,6 +210,79 @@ class RunTest(unittest.TestCase):
         )
         outcome = core.run(self._spec(), timeout_min=15)
         self.assertEqual(outcome.conv_id, "conv-abc")
+
+    def _write_conv_state(self, conv_id="conv-abc"):
+        task_state = self.state_dir / "tasks"
+        task_state.mkdir(exist_ok=True)
+        (task_state / f"{FAKE_TASK_ID}-1234.json").write_text(
+            json.dumps({"task_id": FAKE_TASK_ID, "conv_id": conv_id}), encoding="utf-8"
+        )
+
+    def test_session_first_call_opens_a_new_chat(self):
+        self._write_conv_state("conv-1")
+        outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        argv = self._argv()
+        self.assertIn("--new-chat", argv)
+        self.assertNotIn("--conv-id", argv)
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertEqual(outcome.conv_id, "conv-1")
+        self.assertEqual(core.session_chat("s1"), "conv-1")
+
+    def test_session_second_call_continues_the_same_chat(self):
+        core.remember_session_chat("s1", "conv-1")
+        self._write_conv_state("conv-1")
+        outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        argv = self._argv()
+        self.assertEqual(argv[argv.index("--conv-id") + 1], "conv-1")
+        self.assertNotIn("--new-chat", argv)
+        self.assertEqual(outcome.chat_action, "reused")
+
+    def test_new_chat_opens_a_fresh_chat_and_rebinds_the_session(self):
+        core.remember_session_chat("s1", "conv-1")
+        self._write_conv_state("conv-2")
+        outcome = core.run(self._spec(session_id="s1", new_chat=True), timeout_min=15)
+        argv = self._argv()
+        self.assertIn("--new-chat", argv)
+        self.assertNotIn("--conv-id", argv)
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertEqual(core.session_chat("s1"), "conv-2")
+
+    def test_no_session_uses_neither_chat_flag(self):
+        outcome = core.run(self._spec(), timeout_min=15)
+        argv = self._argv()
+        self.assertNotIn("--new-chat", argv)
+        self.assertNotIn("--conv-id", argv)
+        self.assertEqual(outcome.chat_action, "")
+
+    def test_missing_session_chat_is_forgotten_and_replaced_once(self):
+        core.remember_session_chat("s1", "conv-gone")
+        self._write_conv_state("conv-2")
+        os.environ["FAKE_GEMINI_CONV_MISSING"] = "1"
+        outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        self.assertEqual(outcome.status, "done")
+        self.assertEqual(outcome.chat_action, "new")
+        argv = self._argv()
+        self.assertIn("--new-chat", argv)
+        self.assertEqual(core.session_chat("s1"), "conv-2")
+
+    def test_exit_18_still_running_waits_then_reports(self):
+        core.remember_session_chat("s1", "conv-1")
+        os.environ["FAKE_GEMINI_EXIT"] = "18"
+        os.environ["FAKE_GEMINI_STDERR"] = (
+            "Error (exit code 18): the original conversation conv-1 is still running; "
+            "cannot follow up, dispatch a new one instead."
+        )
+        progress = []
+        with mock.patch.object(core, "CONV_BUSY_WAIT_SEC", 0), mock.patch.object(
+            core, "CONV_BUSY_RETRIES", 1
+        ):
+            outcome = core.run(self._spec(session_id="s1"), timeout_min=15, on_progress=progress.append)
+        self.assertEqual(outcome.status, "error")
+        self.assertEqual(outcome.exit_code, 18)
+        self.assertTrue(outcome.retryable)
+        self.assertIn("new_chat", outcome.message)
+        self.assertTrue(any("still finishing" in line for line in progress), progress)
+        self.assertEqual(core.session_chat("s1"), "conv-1")
 
     def test_result_path_is_taken_from_the_last_stdout_line(self):
         # gemini-app-run's success contract: stdout's last line is the absolute

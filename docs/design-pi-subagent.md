@@ -182,6 +182,8 @@ class TaskSpec:
     paths: list[str] = ()         # allowed paths; stated in the brief as the allowlist
     instructions: str = ""        # role body / extra constraints
     model: str | None = None
+    session_id: str = ""          # the pi session; one Gemini chat is kept per session (§3.4)
+    new_chat: bool = False        # open a fresh chat instead of continuing the session's
 
 @dataclass
 class Outcome:
@@ -194,6 +196,7 @@ class Outcome:
     message: str = ""             # human-readable, adapter-ready
     retryable: bool = False
     isolation: IsolationResult | None = None
+    chat_action: str = ""         # "new" | "reused" | "" (no session chat)
 ```
 
 `run` never raises for a Gemini-side failure; it returns an `Outcome` whose `status` and
@@ -208,7 +211,8 @@ unchanged, so a caller that ignores the flag is unaffected.
 
 ```
 pi-gemini run    --dir <project> --task <text> [--deliverable <text>] [--path <p>]...
-                 [--instructions <text>] [--model <name>] [--timeout-min N] [--json]
+                 [--instructions <text>] [--model <name>] [--timeout-min N]
+                 [--session-id <id>] [--new-chat] [--json]
 pi-gemini isolate --dir <project> [--tracked] [--json]
 pi-gemini status [--task-id <id>] [--all] [--json]
 ```
@@ -225,6 +229,7 @@ parameters: Type.Object({
   deliverable: Type.Optional(Type.String({ description: "What the finished work must contain, and how it will be judged." })),
   paths:       Type.Optional(Type.Array(Type.String(), { description: "Paths Gemini may read. Everything else is out of bounds." })),
   model:       Type.Optional(Type.String({ description: "default, or a Gemini model name." })),
+  new_chat:    Type.Optional(Type.Boolean({ description: "Start a new Gemini chat for a new task instead of continuing this session's chat." })),
 })
 ```
 
@@ -237,15 +242,42 @@ prose advice (§5), and `deliverable` becomes the brief's acceptance section, wh
 No `action`/`status` parameter. The tool blocks with progress (§8.2); a task that outlives
 the turn is a future concern (§13).
 
-**`dir` comes from the tool context, not the schema.** The four parameters are frozen and
-none of them is a directory: the project is `ctx.cwd`, which is also the folder whose link
+**`dir` comes from the tool context, not the schema.** The parameters are frozen and none of
+them is a directory: the project is `ctx.cwd`, which is also the folder whose link
 confines Gemini's filesystem access. A caller that needs a different project must be running
 there. Adding `dir` later is a schema change, so it is deliberately not there now.
 
 **`/gemini` forwards a user turn.** A command handler has no tool context and no abort
 signal, so `/gemini <task>` sends a user message telling the agent to call the tool. The
 agent writes the brief, and the call keeps the tool's progress and abort behaviour. Calling
-the CLI directly from the handler would duplicate the tool's logic and lose both.
+the CLI directly from the handler would duplicate the tool's logic and lose both. The
+message is sent as `/skill:gemini ...` with `expandPromptTemplates: true`, so the turn
+starts with the skill body already in context: the agent reads the discipline before it
+writes the brief.
+
+### 3.4 Session chat
+
+Each pi session keeps one Gemini chat, so context carries over between calls in a session
+and never leaks across sessions.
+
+- The extension passes `ctx.sessionManager.getSessionId()` as `--session-id`.
+- `gemini_core` keeps `<state-dir>/pi_sessions.json` (`{"chats": {session_id: {conv_id,
+  updated}}}`), written atomically.
+- First call in a session: no mapping, so the dispatch carries `--new-chat`; the outcome
+  names the chat (`chat <conv_id> (new chat for this session)`) and the mapping is saved.
+- Later calls: the dispatch carries `--conv-id <mapped>`; the outcome says
+  `(this session's chat)`.
+- `new_chat: true` on the tool forces a fresh chat and rebinds the session to it.
+- A chat that is gone (exit 18, "was not found or is unavailable") is forgotten and
+  replaced once by a new chat; a chat that is still finishing its last turn (exit 18, "is
+  still running") is waited for (10 s polls, up to two minutes) and then reported, so the
+  caller passes `new_chat: true` when it is truly stuck.
+- `--new-chat` in `gemini-app-run` sets `force_new_conv` and passes `--new-chat` to the
+  helper, which skips the reuse scan and opens the chat through the folder menu. This is
+  what removes the slow reuse scan (up to 15 sidebar candidates, ~55-60 s) that a pool
+  dispatch with no free slot used to pay on a first run.
+- Without a session id (`pi-gemini run` by hand) neither flag is passed and the old pool
+  dispatch applies.
 
 ---
 
@@ -488,6 +520,8 @@ Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
 | 13 | **six distinct causes** | split | mixed | see below |
 | 16 | stalled without `DONE` | `partial` | yes | read the partial `result.md`; offer `--conv-id` continue |
 | 17 | human confirmation pending | `blocked` | yes | tell the user a card is waiting in Gemini |
+| 18 | the session's chat is busy or gone | `error` | yes | gone → replaced once by a new chat; busy → wait or `new_chat: true` |
+| 19 | the session's chat was lost | `error` | yes | `new_chat: true` starts a new chat |
 | 124 | overall timeout | `partial` | yes | read the partial result; offer to continue |
 | 130 | interrupted | `error` | yes | report cancellation |
 
@@ -501,6 +535,8 @@ focus); dispatch-lock timeout (`:2556`, `:2670`, `:2743`); dispatch-phase timeou
 The empty pool is the one that bites on a first run, and it recurs: a dispatch consumes its
 slot, so a linked parent can be at zero again. Provisioning is therefore not only a fan-out
 concern (§8.1) — a fresh linked parent cannot dispatch at all until `prepare-pool` runs.
+The pi tool avoids this path entirely: every session chat is opened with `--new-chat`
+(§3.4), which skips the reuse scan and does not need a pool slot.
 
 `classify_exit` therefore inspects stderr for the `pool_all_busy` field and the lock/timeout
 wording, and reports which cause applies, with the fix in `message`. Never dispatch without
@@ -524,9 +560,9 @@ dispatch.lock"* (`gemini-app-run:1043`), with an 8-minute dispatch-phase bound (
 `pool_all_busy` backoff (`:95`). So N parallel tool calls are N **queued** dispatches, then
 as much concurrency as one GUI app provides.
 
-The tool description and the skill must say so, and the skill should tell the agent to
-`prepare-pool --count N` before a wide fan-out. Preflight reads `pool-free` and reports free
-slots in the outcome.
+The tool description and the skill must say so. With session chats (§3.4) a wide fan-out
+needs no pool provisioning: pass `new_chat: true` on each independent call, so each gets its
+own chat, and the calls queue behind the dispatch lock.
 
 ### 8.2 The tool is slow, and that is the design's shape
 
@@ -549,14 +585,15 @@ long calls prove disruptive (§13).
 
 | Artifact | Always-on | Basis |
 |---|---|---|
-| `gemini` tool schema (`direct`, 4 params) | ~180-300 | short description, scalars + one array |
+| `gemini` tool schema (`direct`, 5 params) | ~180-300 | short description, scalars + one array |
 | `gemini` skill frontmatter | ~50-80 | name + description |
 | Skill body | 0 | read on demand |
 | `gemini` role (workflow children only) | 0 in the main session | a child's cost, per call |
 | Core, CLI, brief template | 0 | separate process |
 
-**Measured: the tool and `/gemini` add 250 prompt tokens** (2986 with, 2736 without), so the
-total with the skill frontmatter is roughly 310-330, inside the 250-380 estimate. Recorded in
+**Measured: the tool (five parameters now) and `/gemini` add 321 prompt tokens** (3053 with,
+2732 without), so the total with the skill frontmatter is roughly 360-380, inside the 250-380
+estimate. Recorded in
 the README. No `promptGuidelines`: the discipline lives in the skill (§10).
 
 If the measurement is too high, the fallback is `deferred` exposure plus `tool_search`; that
@@ -571,7 +608,7 @@ Two artifacts, split by lifetime, with no overlap:
 | Artifact | Always-on? | Carries |
 |---|---|---|
 | Tool `description` | yes | **what the tool is for** (one clause) + how to call it and its args |
-| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the review-not-modify boundary, isolation, exit codes, pool provisioning, slowness |
+| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the session chat, the review-not-modify boundary, isolation, exit codes, slowness |
 
 The tool description must name the *purpose*, not only the arguments — a description listing
 only args makes the tool undiscoverable, because nothing tells the agent when to reach for
@@ -584,7 +621,9 @@ to use the tool (or is told to).
 **Known failure mode:** the model may fail to load a relevant skill
 (`docs/skills.md`: *"A model might fail to load a relevant skill, so use `/skill:name` when
 you need to force it"*). Mitigations: a purpose-bearing tool description, a trigger-shaped
-skill description, and documenting `/skill:gemini` as the manual override.
+skill description (its trigger is in the first 57 characters), the `/gemini` command
+expanding `/skill:gemini` into the turn, and documenting `/skill:gemini` as the manual
+override.
 
 **Drift guard:** the skill body names the tool and its arguments. A test asserts every
 parameter named in the skill's examples exists in the tool's schema, so a schema change

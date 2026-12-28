@@ -2546,7 +2546,7 @@ def cmd_run(args) -> int:
     code = 13
     resp: dict = {}
     redispatch_count = 0
-    force_new_conv = False
+    force_new_conv = bool(args.new_chat)
     local_excluded_convs: set[str] = set()
     dispatch_enter_ts: float | None = None
     if target_conv_id:
@@ -2775,6 +2775,8 @@ def cmd_run(args) -> int:
                         helper_args += ["--exclude-conv", cid]
                     if allow_folder_menu or force_new_conv:
                         helper_args.append("--allow-folder-menu")
+                    if force_new_conv:
+                        helper_args.append("--new-chat")
                     if allow_open_panel:
                         helper_args.append("--allow-open-panel")
 
@@ -3503,6 +3505,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_MIN, help="timeout waiting for DONE as the last line of result.md (minutes; default 15)")
     p.add_argument("--poll", type=float, default=DEFAULT_POLL_SEC, help="poll interval for result.md in seconds (default 2)")
     p.add_argument("--allow-folder-menu", action="store_true", help="explicitly allow the folder menu to create a slot when no idle mounted conversation exists (disabled by default for zero popups and zero focus stealing)")
+    p.add_argument("--new-chat", action="store_true", help="force a fresh conversation for this dispatch instead of reusing a pooled one (opens the folder menu once)")
     p.add_argument("--allow-open-panel", action="store_true", help="legacy-compatible argument: passed through to the helper")
     p.add_argument("--all", action="store_true", help="with status, show all historical task records")
     p.add_argument("--json", action="store_true", help="with resolve-mount / pool-free / conv-health / rename-conv / read-model, output raw JSON")

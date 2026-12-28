@@ -5,7 +5,7 @@ Gemini.app (Task mode) and returns the outcome, so pi can delegate reading-inten
 generative work without any change to the workflow harness.
 
 - **Tool** `gemini` - one call in, one result out.
-- **Command** `/gemini` - send a task to Gemini by hand.
+- **Command** `/gemini` - send a task to Gemini by hand; loads the skill first.
 - **Skill** `gemini` - when to use the tool, when not, and its limits.
 - **Role** `gemini` - gives a workflow child the tool.
 
@@ -57,8 +57,8 @@ Give Gemini a brief, not a one-line query: it is an autonomous agent and plans i
 
 It can also leave files beside its result. Ask for a named artifact in the brief - an image, a
 chart, a data file - and the result names the path; read it like any other file, and an image
-comes back as an image you can see. Artifacts land under `.gemini-task/`, which is git-excluded,
-so copy one out to a real path if you want to keep it.
+comes back as an image you can see. Artifacts land under `.gemini-task/`, which is git-excluded;
+read them straight from the path the result names, without copying them into the project.
 Set `model` to pick a Gemini model; with no model, the app default (`GEMINI_APP_DEFAULT_MODEL`)
 or the current UI model applies. Model names are not discoverable today, so pass a name you
 know; an unknown name fails and the switchable list comes back in the message.
@@ -66,12 +66,38 @@ know; an unknown name fails and the switchable list comes back in the message.
 Treat the result as input. Read it, decide what to keep, and do the copy, edit and commit
 yourself: **Gemini writes, the main agent commits.**
 
+## Session chat
+
+Each pi session keeps one Gemini chat. The first `gemini` call in a session opens a new chat
+and the outcome names it (`chat <conv_id> (new chat for this session)`); later calls continue
+that chat, so context carries over, and the outcome says `(this session's chat)`. Chats are
+never reused across pi sessions.
+
+Pass `new_chat: true` to open a fresh chat for an unrelated task, or when the session's chat
+is still busy after the wait (exit 18). For a wide fan-out, pass `new_chat: true` on each
+independent call: the calls queue behind the dispatch lock, each with its own chat.
+
+Right after a task writes `DONE`, its chat can still be finishing the turn for a minute or
+two. A follow-up waits for that (10 s polls, up to two minutes) instead of failing. A chat
+that is gone is forgotten and replaced once by a new chat.
+
+The binding lives in `<state-dir>/pi_sessions.json` (`GEMINI_APP_RUN_STATE_DIR`, default
+`/tmp/gemini-app-run-state`). Delete that file or that entry to forget a binding; a chat that
+is gone is also forgotten and replaced automatically.
+
+## `/gemini` and the skill
+
+`/gemini <task>` sends the turn as `/skill:gemini ...` with prompt expansion on, so the skill
+body is in context before the agent writes the brief. Without the command, the tool
+description and the skill frontmatter are what make the agent reach for the skill; if it
+does not, `/skill:gemini <task>` forces it.
+
 ## Context cost
 
 The extension is always-on context. Measured in the same session against a clean baseline, the
-`gemini` tool and the `/gemini` command add **250 prompt tokens** (2986 with, 2736 without). The
-skill adds only its frontmatter, because its body is read on demand. Total always-on cost is
-therefore roughly 310-330 tokens, inside the design's 250-380 estimate.
+`gemini` tool (five parameters now) and the `/gemini` command add **321 prompt tokens** (3053
+with, 2732 without). The skill adds only its frontmatter, because its body is read on demand.
+Total always-on cost is therefore roughly 360-380 tokens, inside the design's 250-380 estimate.
 
 ## Security caveat
 
@@ -94,12 +120,13 @@ the repository and the review workflow, **not the machine**:
    folder: `gemini-app-run resolve-mount --dir <project>` then returns `exact`. This does not
    narrow shell access. The cost is one Connected-Folder entry and one pool per project.
 
-## Pool provisioning
+## Pool provisioning (CLI use)
 
-**Provision before the first dispatch.** A linked parent with no free conversation slot cannot
-dispatch at all: building a slot opens the Connected-Folder menu and steals focus, so dispatch
-refuses by default and exits 13. A dispatch then consumes its slot, so the pool can empty
-again. Create slots up front, and keep the concurrency at or below the free count:
+The pi tool does not need a pool: each session chat is opened with `--new-chat`. The pool
+still matters for `gemini-app-run` called by hand: a linked parent with no free conversation
+slot cannot dispatch without `--allow-folder-menu`, because building a slot opens the
+Connected-Folder menu and steals focus, so dispatch refuses and exits 13. Create slots up
+front, and keep the concurrency at or below the free count:
 
 ```bash
 gemini-app-run prepare-pool --dir <linked-parent> --count N
@@ -127,4 +154,5 @@ your own normal chats alone.
 
 ## Manual override
 
-The model may not load the skill on its own. Force it with `/skill:gemini`.
+The model may not load the skill on its own. Force it with `/skill:gemini <task>`; `/gemini
+<task>` already does this.

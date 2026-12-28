@@ -1,17 +1,34 @@
 ---
 name: gemini
-description: Delegate work to the local Gemini.app agent through the `gemini` tool - research and fact-finding, long-form writing and editing, brainstorming and naming, log and stack-trace analysis, summarising, translation, data and document work (PDF, Word, Excel, PowerPoint, CSV), charts and interactive HTML reports, image generation and editing, music and speech, Google Workspace (Gmail, Calendar, Drive, Docs, Sheets, Slides), and read-only code review. It also runs local shell commands and Python on this Mac and can drive macOS apps through the UI. Use it for anything that can run unattended in the background; keep the repository's own code changes, tests and commits on pi.
+description: Use when a task can run unattended in the local Gemini.app agent - research, writing, documents, images, Google Workspace, shell. Do NOT use for this repo's code, tests or commits.
+metadata:
+  author: FreemanX
+  tags: [gemini, delegation, research, writing, images]
 ---
 
 # Gemini as a tool
 
+## Purpose
+
 `gemini` runs one task in the local Gemini.app (Task mode) and returns the outcome. Gemini is
-an agent, not a search API. One call in, one result out; it is not a peer to converse with at
+an agent, not a search API: one call in, one result out. It is not a peer to converse with at
 length.
 
-## When to use it
+## Prerequisites
 
-Gemini runs unattended in the background and reaches far more than text. Delegate to it:
+- Gemini.app is installed, signed in, and set to Task mode.
+- macOS Accessibility is granted to the host app and to the AX helper (`gemini-ax-helper`).
+- The project folder is linked in Gemini.app under Settings -> Tasks -> Connected Folders.
+- The `gemini` tool is installed in pi.
+
+## Instructions
+
+Use the `gemini` tool to delegate work that runs unattended in the background. Call it once per
+task with a brief, and read the outcome before you act on it.
+
+### When to use it
+
+Delegate to Gemini:
 
 - **Research and reading**: live web research, source gathering, fact-finding, comparisons,
   reading long pages or documents, summarising, translation.
@@ -24,34 +41,37 @@ Gemini runs unattended in the background and reaches far more than text. Delegat
 - **Media**: generating and editing images; composing music; synthesising speech.
 - **Google Workspace**: Gmail and Chat, Calendar, Tasks and Keep, Drive, Docs, Sheets, Slides,
   Photos, Contacts, NotebookLM and Maps.
-- **This Mac**: running shell commands and Python, and driving macOS apps through the UI
-  (clicking, typing, screenshots).
+- **This Mac**: running shell commands and Python, and driving macOS apps through the UI.
 - **Code review** over the linked folder, read-only.
 - **Anything that can run in parallel** while you keep working.
 
-## When not to use it
+### When not to use it
 
 Keep this work on pi:
 
 - Changes to the repository you are working in. The code, tests and commits stay with you, so
-  they stay reviewable and the git history stays clean (see the isolation rule below).
+  they stay reviewable and the git history stays clean.
 - Anything that needs the context of this conversation, or an answer you need right now - a
   call takes minutes.
 
 Gemini is a full agent on this Mac, not a text API: it has its own tools and works unattended.
-One reach limit is worth knowing: a local shell command that needs the network - a direct
-`curl`, a package download - is blocked without interactive approval, so unattended network
-work goes through Google's own search instead. Search works without approval.
+A local shell command that needs the network - a direct `curl`, a package download - is blocked
+without interactive approval, so unattended network work goes through Google's own search
+instead. Search works without approval.
 
-## Files it produces
+### The session chat
 
-The tool returns the text of `result.md`, but Gemini can also leave other files beside it. Ask
-for a named artifact in the brief and it will write one: an image, a chart, a data file. The
-result then names the path, and you read that path like any other file - an image comes back as
-an image you can see. Those files sit under `.gemini-task/`, which is git-excluded, so **copy an
-artifact you want to keep to a real path yourself**.
+Each pi session keeps one Gemini chat. The first `gemini` call in a session opens a new chat and
+the outcome names it: `chat <conv_id> (new chat for this session)`. Later calls continue that
+chat, so context carries over; the outcome then says `(this session's chat)`. A chat is never
+reused across pi sessions.
 
-## Write a brief, not a query
+Pass `new_chat: true` to open a fresh chat for a task unrelated to the previous one. Pass
+`new_chat: true` on each call when you fan out several independent tasks at once. A chat that
+is gone is replaced once automatically; a chat that is still finishing its last turn is waited
+for, and only a chat that stays busy comes back as exit 18.
+
+### Write a brief, not a query
 
 Gemini.app Task mode has no system prompt, so all instruction must travel in the brief. Write
 the goal into `task` and the acceptance into `deliverable`; the acceptance becomes the brief's
@@ -64,12 +84,20 @@ preamble, do not explain what the tool is or how it works, and do not restate th
 the brief carries those itself. A sentence or two of real intent, with the detail that actually
 matters, beats a bulleted spec.
 
-## Review and report, never modify
+### Files it produces
+
+The tool returns the text of `result.md`, but Gemini can also leave other files beside it. Ask
+for a named artifact in the brief and it will write one: an image, a chart, a data file. The
+result then names the path, and you read that path like any other file - an image comes back as
+an image you can see. Those files sit under `.gemini-task/<task_id>/`, which is git-excluded.
+Read them straight from the path the result names; do not copy them into the project.
+
+### Review and report, never modify
 
 A code review is a report, not a patch. Ask Gemini for findings, not for edits. If a task looks
 like it needs a change, get the analysis and make the change yourself.
 
-## Isolation: Gemini writes, the main agent commits
+### Isolation: Gemini writes, the main agent commits
 
 List what Gemini may read in `paths`; everything else is out of bounds. Treat that list as an
 instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
@@ -79,19 +107,23 @@ Gemini produces as input: read its result, decide what to keep, and do the copy,
 yourself. Never commit Gemini's files directly. Its output lands under
 `<project>/.gemini-task/<task_id>/`, which the tool excludes from git before dispatch.
 
-## Model choice
+Ask the user before you hand Gemini anything destructive or irreversible: deleting or
+overwriting files, sending mail or messages, or spending money. Gemini works unattended and
+does not ask for confirmation itself.
+
+### Model choice
 
 Set `model` to pick a Gemini model; with none, the app default or the current UI model applies.
 Model names are not discoverable today, so pass a name you know: an unknown name fails and the
 switchable list comes back in the message.
 
-## It is slow
+### It is slow
 
 One call can take minutes (up to the CLI timeout, 15 minutes by default). Do not retry it
 casually and do not treat it as a fast API: a second identical call usually just burns another
 dispatch.
 
-## What the outcome means
+### What the outcome means
 
 The tool returns a status and a message; the underlying CLI exit code maps like this:
 
@@ -99,32 +131,65 @@ The tool returns a status and a message; the underlying CLI exit code maps like 
 - `2` bad arguments: a caller error; fix the call.
 - `10` no Accessibility: tell the user to grant Accessibility to the host app and the helper.
 - `11` Gemini.app missing or unusable, **or the Mac is locked**. Read the message: if it says
-the screen is locked, ask the user to unlock it and retry the same call; otherwise tell them to
-install or start Gemini.app.
+  the screen is locked, ask the user to unlock it and retry the same call; otherwise tell them
+  to install or start Gemini.app.
 - `12` session or task-mode error: retry once, then report it.
-- `13` overloaded or unlinked: this one code covers several causes - folder not linked, an
-  empty pool, all pool slots busy, a dispatch lock or phase timeout, or the app was closed.
-  Read the message: for "not linked" ask the user to link the folder; for an empty pool or
-  busy slots, provision slots (below) - every dispatch needs its own slot, so a fresh linked
-  parent cannot dispatch until `prepare-pool` has run once. Do not blindly retry.
+- `13` overloaded or unlinked: the folder is not linked, the dispatch lock or phase timed out,
+  or the app was closed. Read the message; do not blindly retry.
 - `16` stopped without `DONE`: partial; read the partial result and continue in the same
   conversation if needed.
 - `17` human confirmation pending: blocked; tell the user a card is waiting in Gemini.
+- `18` the session's chat is busy or gone: a gone chat is replaced once by a new chat; a busy
+  chat was waited for, so pass `new_chat: true` to start a new chat.
+- `19` the session's chat was lost: pass `new_chat: true` to start a new chat.
 - `124` overall timeout: partial; read the partial result and continue if needed.
 - `130` interrupted: the call was cancelled; report it.
 
-## Fan-out needs a pool first
+## Examples
 
-Dispatch is serialized behind one lock, so N parallel calls are N queued dispatches. Before a
-wide fan-out, create the slots:
+Ask for a report in this session's chat:
 
-```bash
-gemini-app-run prepare-pool --dir <linked-parent> --count N
+```
+task: Compare the two cache libraries and say which fits a 50-line CLI tool.
+deliverable: A markdown table of pros, cons and a one-paragraph recommendation.
 ```
 
-Keep the concurrency at or below the number of free slots. The tool's preflight reports the
-free count in its outcome.
+Ask for an image beside the result, then read it in place:
 
-## Manual override
+```
+task: Draw a simple chart of the monthly downloads in docs/downloads.csv.
+deliverable: A PNG file named chart.png, 800x600 or larger, with labelled axes.
+```
 
-The model may not load this skill on its own. When you need it, force it with `/skill:gemini`.
+Start a new chat for an unrelated task in the same session:
+
+```
+task: Summarise the release notes into five bullets.
+new_chat: true
+```
+
+## Limitations
+
+- One call runs one task; it is not an interactive chat. Follow-ups go through the session chat,
+  one call at a time.
+- A chat that is still running a task cannot take another one: the tool waits for it to
+  finish, then reports exit 18 and the call needs `new_chat: true`.
+- Model names are not discoverable; an unknown name fails with the switchable list.
+- A local shell command that needs the network is blocked without approval; web search is not.
+- Gemini is not sandboxed: the linked folder grant is often a parent, and shell access follows
+  the user's permissions.
+- pi sessions do not share chats: every new pi session starts with a new Gemini chat.
+
+## Troubleshooting
+
+- **Exit 13, "is not inside any linked parent directory"**: the folder is not linked in
+  Gemini.app. Link the project (or a parent) under Settings -> Tasks -> Connected Folders.
+- **Exit 13, "timed out waiting for the dispatch lock"**: another dispatch held the lock too
+  long. Retry the call.
+- **Exit 11, "password lock" or "screen_locked"**: the Mac is locked. Unlock it and retry the
+  same call.
+- **Exit 18**: the session's chat is still running or was deleted. Pass `new_chat: true` to
+  start a new chat.
+- **Unknown model name**: the message lists the models the app can switch to; pass one of them
+  as `model`.
+- **The skill is not loaded**: force it with `/skill:gemini <task>`.

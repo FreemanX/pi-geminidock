@@ -28,6 +28,8 @@ parser.add_argument("--dir")
 parser.add_argument("--brief")
 parser.add_argument("--model")
 parser.add_argument("--timeout")
+parser.add_argument("--conv-id")
+parser.add_argument("--new-chat", action="store_true")
 parser.add_argument("--quality-gate", action="store_true")
 args = parser.parse_args()
 
@@ -86,6 +88,7 @@ OUTCOME_KEYS = {
     "message",
     "retryable",
     "isolation",
+    "chat_action",
 }
 
 
@@ -160,6 +163,27 @@ class CliContractTest(unittest.TestCase):
         self._run_cli("run", "--json", "--dir", str(self.project), "--task", "t", "--model", "Neon")
         argv = json.loads(self.record.read_text(encoding="utf-8"))
         self.assertEqual(argv[argv.index("--model") + 1], "Neon")
+
+    def test_run_passes_session_id_and_new_chat(self):
+        tasks = self.state_dir / "tasks"
+        tasks.mkdir()
+        (tasks / f"{FAKE_TASK_ID}-1.json").write_text(
+            json.dumps({"task_id": FAKE_TASK_ID, "conv_id": "conv-9"}), encoding="utf-8"
+        )
+        completed = self._run_cli(
+            "run", "--json", "--dir", str(self.project), "--task", "t",
+            "--session-id", "session-1", "--new-chat",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        argv = json.loads(self.record.read_text(encoding="utf-8"))
+        self.assertIn("--new-chat", argv)
+        payload = self._json(completed)
+        self.assertEqual(payload["status"], "done")
+        self.assertEqual(payload["chat_action"], "new")
+        self.assertEqual(payload["conv_id"], "conv-9")
+        # The session is bound to the conv the task state reported.
+        store = json.loads((self.state_dir / "pi_sessions.json").read_text(encoding="utf-8"))
+        self.assertEqual(store["chats"]["session-1"]["conv_id"], "conv-9")
 
     def test_run_forwards_paths_and_deliverable_into_the_brief(self):
         self._run_cli(

@@ -34,6 +34,7 @@ interface Outcome {
 	message?: string;
 	retryable?: boolean;
 	isolation?: unknown;
+	chat_action?: string;
 }
 
 /** Details kept on the tool result; the same shape is used for partial updates. */
@@ -53,6 +54,7 @@ interface GeminiParams {
 	deliverable?: string;
 	paths?: string[];
 	model?: string;
+	new_chat?: boolean;
 }
 
 interface CliResult {
@@ -81,6 +83,11 @@ const geminiParameters = Type.Object({
 		Type.Array(Type.String(), { description: "Paths Gemini may read. Everything else is out of bounds." }),
 	),
 	model: Type.Optional(Type.String({ description: "default, or a Gemini model name." })),
+	new_chat: Type.Optional(
+		Type.Boolean({
+			description: "Start a new Gemini chat for a new task instead of continuing this session's chat.",
+		}),
+	),
 });
 
 const geminiTool = defineTool({
@@ -92,11 +99,13 @@ const geminiTool = defineTool({
 		"reports, image generation and editing, music and speech, Google Workspace, read-only code " +
 		"review, and local shell commands. It runs unattended and is slow - a call can take minutes - " +
 		"so send work that can proceed in the background. Pass a brief in `task`; it can also save " +
-		"files (an image, a chart) beside its result and name the path.",
+		"files (an image, a chart) beside its result and name the path. Each session keeps one " +
+		"chat; pass `new_chat` for a new one.",
 	exposure: "direct",
 	parameters: geminiParameters,
 	async execute(_toolCallId, params, signal, onUpdate, ctx) {
-		return runGemini(params, signal, onUpdate, ctx.cwd);
+		const sessionId = ctx.sessionManager?.getSessionId?.() ?? "";
+		return runGemini(params, signal, onUpdate, ctx.cwd, sessionId);
 	},
 });
 
@@ -111,9 +120,12 @@ export default function geminiExtension(pi: ExtensionAPI) {
 				ctx.ui.notify("Usage: /gemini <task>", "error");
 				return;
 			}
-			// Run the request as a normal turn so the tool's progress and abort
-			// handling apply; the agent writes the brief and calls the tool.
-			pi.sendUserMessage(`Use the gemini tool to delegate this task to the local Gemini agent:\n\n${task}`);
+			// Expand /skill:gemini so the turn starts with the skill body already in
+			// context: the agent reads the discipline before it writes the brief.
+			pi.sendUserMessage(
+				`/skill:gemini Use the gemini tool to delegate this task to the local Gemini agent:\n\n${task}`,
+				{ expandPromptTemplates: true },
+			);
 		},
 	});
 
@@ -134,6 +146,7 @@ async function runGemini(
 	signal: AbortSignal | undefined,
 	onUpdate: AgentToolUpdateCallback<GeminiDetails> | undefined,
 	cwd: string,
+	sessionId = "",
 ): Promise<AgentToolResult<GeminiDetails>> {
 	const startedAt = Date.now();
 	const emit = (text: string, details: GeminiDetails) => {
@@ -153,7 +166,7 @@ async function runGemini(
 
 	let cli: CliResult;
 	try {
-		cli = await spawnCli(buildArgs(params, cwd), cwd, signal);
+		cli = await spawnCli(buildArgs(params, cwd, sessionId), cwd, signal);
 	} finally {
 		clearInterval(progress);
 	}
@@ -211,11 +224,13 @@ async function runGemini(
 }
 
 /** Build the `pi-gemini run` argument vector from the tool parameters. */
-function buildArgs(params: GeminiParams, cwd: string): string[] {
+function buildArgs(params: GeminiParams, cwd: string, sessionId = ""): string[] {
 	const args = ["run", "--dir", cwd, "--task", params.task];
 	if (params.deliverable) args.push("--deliverable", params.deliverable);
 	for (const path of params.paths ?? []) args.push("--path", path);
 	if (params.model && params.model !== "default") args.push("--model", params.model);
+	if (params.new_chat) args.push("--new-chat");
+	if (sessionId) args.push("--session-id", sessionId);
 	args.push("--json");
 	return args;
 }
@@ -339,7 +354,15 @@ function outcomeText(outcome: Outcome): string {
 
 	const ids: string[] = [];
 	if (outcome.task_id) ids.push(`task ${outcome.task_id}`);
-	if (outcome.conv_id) ids.push(`conv ${outcome.conv_id}`);
+	if (outcome.conv_id) {
+		const action =
+			outcome.chat_action === "new"
+				? " (new chat for this session)"
+				: outcome.chat_action === "reused"
+					? " (this session's chat)"
+					: "";
+		ids.push(`chat ${outcome.conv_id}${action}`);
+	}
 	if (ids.length > 0) lines.push(ids.join(", "));
 
 	if (outcome.result_path) lines.push(`result: ${outcome.result_path}`);

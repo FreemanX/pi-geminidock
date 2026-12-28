@@ -280,6 +280,7 @@ class SerializationTest(unittest.TestCase):
                 "message",
                 "retryable",
                 "isolation",
+                "chat_action",
             },
         )
         self.assertEqual(payload["isolation"]["method"], "info/exclude")

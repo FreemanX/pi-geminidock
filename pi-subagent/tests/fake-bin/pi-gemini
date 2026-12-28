@@ -22,13 +22,13 @@ mode="${FAKE_MODE:-done}"
 case "$mode" in
 done)
 	cat <<JSON
-{"status":"done","task_id":"t-1","conv_id":"c-1","result_path":"${FAKE_RESULT_PATH:-/tmp/result.md}","result":"Status: ok\n## Result\nAll good.","exit_code":0,"message":"task finished","retryable":false}
+{"status":"done","task_id":"t-1","conv_id":"c-1","result_path":"${FAKE_RESULT_PATH:-/tmp/result.md}","result":"Status: ok\n## Result\nAll good.","exit_code":0,"message":"task finished","retryable":false,"chat_action":"new"}
 JSON
 	exit 0
 	;;
 error)
 	cat <<JSON
-{"status":"error","task_id":"","conv_id":"","result_path":null,"result":"","exit_code":12,"message":"session error","retryable":true}
+{"status":"error","task_id":"","conv_id":"","result_path":null,"result":"","exit_code":12,"message":"session error","retryable":true,"chat_action":""}
 JSON
 	exit 12
 	;;

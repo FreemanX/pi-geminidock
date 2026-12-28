@@ -3340,6 +3340,7 @@ if cmd == "dispatch" {
     var prompt = ""
     var targetModel = ""
     var allowFolderMenu = false
+    var forceNewChat = false
     var skipPostWait = false
     var preferredConvIds: [String] = []
     var excludedConvIds: Set<String> = []
@@ -3365,6 +3366,9 @@ if cmd == "dispatch" {
             i += 2
         } else if args[i] == "--allow-folder-menu" {
             allowFolderMenu = true
+            i += 1
+        } else if args[i] == "--new-chat" {
+            forceNewChat = true
             i += 1
         } else if args[i] == "--skip-post-wait" {
             skipPostWait = true
@@ -3433,12 +3437,25 @@ if cmd == "dispatch" {
     var folderMode = (resolvedMount == absDir) ? "exact" : "parent"
 
     // By default use pure zero-popup reuse of an idle conversation already mounted on the directory, without triggering ConnectedFolderNSMenu
-    let reuse = selectReusableMountedConversation(
-        axApp,
-        mountCanonical: resolvedMount,
-        preferredConvIds: preferredConvIds,
-        excludedConvIds: excludedConvIds
-    )
+    let reuse: ReuseSelectionOutcome
+    if forceNewChat {
+        // --new-chat: never reuse; go straight to the folder-menu branch below and open a fresh chat
+        reuse = ReuseSelectionOutcome(
+            ok: false,
+            convId: nil,
+            skippedBusyCount: 0,
+            preferredBusyCount: 0,
+            invalidRegisteredConvIds: [],
+            error: nil
+        )
+    } else {
+        reuse = selectReusableMountedConversation(
+            axApp,
+            mountCanonical: resolvedMount,
+            preferredConvIds: preferredConvIds,
+            excludedConvIds: excludedConvIds
+        )
+    }
     if reuse.ok, let cid = reuse.convId {
         selectedConvId = cid
         dispatchMode = "reuse"
