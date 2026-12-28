@@ -453,7 +453,7 @@ Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
 | 0 | done | `done` | — | read `result_path` |
 | 2 | bad args | `error` | no | programmer error; surface it |
 | 10 | no Accessibility | `error` | no | tell the user which panes to grant |
-| 11 | Gemini.app missing/unusable | `error` | no | tell the user to install/start it |
+| 11 | Gemini.app missing, **or the Mac is locked** | `error` | split | locked → ask them to unlock and retry; else install/start |
 | 12 | session/task-mode error | `error` | yes | retry once, then report |
 | 13 | **six distinct causes** | split | mixed | see below |
 | 16 | stalled without `DONE` | `partial` | yes | read the partial `result.md`; offer `--conv-id` continue |
@@ -469,6 +469,13 @@ emitted for: folder not linked; `pool_all_busy`; dispatch-lock timeout (`:2556`,
 `classify_exit` therefore inspects stderr for the `pool_all_busy` field and the lock/timeout
 wording, and reports which cause applies, with the fix in `message`. Never dispatch without
 `ensure_isolation` and a `resolve-mount` precheck succeeding.
+
+**Exit 11 is overloaded in the same way**, and the live environment proved it: on this machine
+`check` reported Accessibility granted, Gemini.app running and four linked folders, yet a real
+password lock makes dispatch return 11. A locked Mac is **retryable** — unlock and the same
+call succeeds — so `classify_exit` splits 11 on the helper's lock wording (`password lock`,
+`keybag_lock_state`, `screen_locked`, `unlock the screen`) and tells the user to unlock. Only
+the non-lock case says install or start the app, and that one is not retryable.
 
 ---
 

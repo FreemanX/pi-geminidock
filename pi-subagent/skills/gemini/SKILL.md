@@ -74,7 +74,9 @@ The tool returns a status and a message; the underlying CLI exit code maps like 
 - `0` done: read the result file and use its text.
 - `2` bad arguments: a caller error; fix the call.
 - `10` no Accessibility: tell the user to grant Accessibility to the host app and the helper.
-- `11` Gemini.app missing or unusable: tell the user to install or start it.
+- `11` Gemini.app missing or unusable, **or the Mac is locked**. Read the message: if it says
+the screen is locked, ask the user to unlock it and retry the same call; otherwise tell them to
+install or start Gemini.app.
 - `12` session or task-mode error: retry once, then report it.
 - `13` overloaded or unlinked: this one code covers several causes - folder not linked, all
   pool slots busy, a dispatch lock or phase timeout, or the app was closed. Read the message:

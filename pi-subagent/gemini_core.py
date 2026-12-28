@@ -83,6 +83,15 @@ EXIT_13_CAUSES = (
     ),
 )
 
+# Exit 11 is overloaded too: the app can be missing, or the Mac can be locked, in
+# which case unlocking and retrying the same call succeeds (design section 7).
+EXIT_11_LOCK_NEEDLES = (
+    "password lock",
+    "keybag_lock_state",
+    "screen_locked",
+    "unlock the screen",
+)
+
 # Documented exit codes other than 0 and 13 (design section 7):
 # code -> (status, retryable, message).
 EXIT_CODES = {
@@ -397,6 +406,30 @@ def _classify_exit_13(stderr: str, task_dir: Path | None) -> Outcome:
     )
 
 
+def _classify_exit_11(stderr: str) -> Outcome:
+    """Split exit 11: a locked Mac is retryable, a missing app is not."""
+    text = stderr or ""
+    if any(needle in text for needle in EXIT_11_LOCK_NEEDLES):
+        return Outcome(
+            status="error",
+            exit_code=11,
+            message=(
+                "the Mac is locked, so macOS does not expose the Gemini window; "
+                "unlock the screen and retry the same call."
+            ),
+            retryable=True,
+        )
+    return Outcome(
+        status="error",
+        exit_code=11,
+        message=(
+            "Gemini.app is missing, not running, or its main window is unavailable; "
+            "install or start it and retry."
+        ),
+        retryable=False,
+    )
+
+
 def classify_exit(code: int, stderr: str, task_dir: Path | None) -> Outcome:
     """Map a gemini-app-run exit code to an Outcome. Never raises."""
     if code == 0:
@@ -411,6 +444,8 @@ def classify_exit(code: int, stderr: str, task_dir: Path | None) -> Outcome:
         )
     if code == 13:
         return _classify_exit_13(stderr, task_dir)
+    if code == 11:
+        return _classify_exit_11(stderr)
     row = EXIT_CODES.get(code)
     if row is None:
         return Outcome(

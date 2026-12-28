@@ -139,6 +139,23 @@ class ClassifyExitTest(unittest.TestCase):
                 self.assertEqual(outcome.exit_code, code)
                 self.assertTrue(outcome.message)
 
+    def test_exit_11_splits_on_a_locked_screen(self):
+        # A locked Mac is retryable once unlocked; a missing app is not (design section 7).
+        locked = (
+            "could not read the Gemini main window (macOS is currently under a real "
+            "password lock, keybag_lock_state=1, automatic wake was skipped; "
+            "unlock the screen and retry)"
+        )
+        outcome = core.classify_exit(11, locked, None)
+        self.assertEqual(outcome.status, "error")
+        self.assertTrue(outcome.retryable)
+        self.assertIn("locked", outcome.message)
+        self.assertIn("unlock", outcome.message)
+
+        missing = core.classify_exit(11, "Gemini.app is not running", None)
+        self.assertFalse(missing.retryable)
+        self.assertIn("Gemini.app", missing.message)
+
     def test_partial_codes_read_the_partial_result(self):
         task_dir = self.root / "task"
         task_dir.mkdir()
