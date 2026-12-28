@@ -37,11 +37,11 @@ DEFAULT_STATE_DIR = "/tmp/gemini-app-run-state"
 # test keyword, so it cannot make a file mandatory or a number mandatory in
 # Verification (design section 4.1).
 DEFAULT_ACCEPTANCE = (
-    "- The result file below exists and follows the output contract exactly.\n"
-    "- Every factual claim cites a path that exists in the project.\n"
-    "- The Verification section reports the exact check and a concrete number."
+    "- The result file has the shape above, and its last line is DONE.\n"
+    "- Anything you claim is backed by a file in the project.\n"
+    "- The Verification section says what you actually checked, and gives a number."
 )
-DEFAULT_INSTRUCTIONS = "- None beyond the working rules above."
+DEFAULT_INSTRUCTIONS = ""
 
 # Exit 13 is overloaded. Each row is (stderr needle, retryable, message).
 # retryable means "the same call, retried unchanged, can plausibly succeed
@@ -345,7 +345,10 @@ def build_brief(spec: TaskSpec) -> str:
         "instructions": str(spec.instructions).strip() or DEFAULT_INSTRUCTIONS,
         "acceptance": str(spec.deliverable).strip() or DEFAULT_ACCEPTANCE,
     }
-    return _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
+    brief = _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
+    # An empty placeholder - instructions by default - would otherwise leave a gap
+    # of blank lines where a person would leave one.
+    return re.sub(r"\n{3,}", "\n\n", brief).strip() + "\n"
 
 
 def select_model(model: str | None) -> str:

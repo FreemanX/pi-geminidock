@@ -50,6 +50,12 @@ the goal into `task` and the acceptance into `deliverable`; the acceptance becom
 acceptance section, which the quality gate parses. A one-line query wastes a multi-minute
 autonomous run and comes back shallow.
 
+Write it the way you would ask a person. Gemini here is set up as a personal assistant, so say
+what you want in plain words, the way you would to a colleague. Do not open with a fixed
+preamble, do not explain what the tool is or how it works, and do not restate the ground rules -
+the brief carries those itself. A sentence or two of real intent, with the detail that actually
+matters, beats a bulleted spec.
+
 ## Review and report, never modify
 
 A code review is a report, not a patch. Ask Gemini for findings, not for edits. If a task looks

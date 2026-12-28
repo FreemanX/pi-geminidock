@@ -281,29 +281,22 @@ Placeholders are `<...>`. `build_brief` fills `<acceptance>` from `TaskSpec.deli
 when empty it uses the safe default lines below, which name no file and no test keyword.
 
 ```
-# Gemini task brief
-
-## Task
 <task>
 
-## Working rules
-- Work only inside <project_dir>.
-- Allowed paths: <paths>. Do not read anything outside them.
-- Do not modify, create or delete any file outside this task directory.
-- This is a read-and-report task: do not modify any existing project file.
-- You have no terminal and no network. Use only the files you can read.
-- If the task appears to need anything outside the allowed paths, stop and report
-  that instead of reading it.
+A few ground rules, so this stays safe:
 
-## Role and constraints
+- Stay inside <project_dir>, and keep to <paths>. If you need something outside
+  those, tell me rather than going to read it.
+- Put anything you produce in this task's folder. Leave the project's own files
+  exactly as they are.
+- No terminal, no network. Work from the files you can read.
+
 <instructions>
-
 ## How it is judged
 <acceptance>
 
-## Output contract
-Write your result to result.md in this task directory (the folder holding this
-brief.md). result.md MUST have this shape:
+Write your answer to result.md, in this task's folder (the one holding this
+brief), in exactly this shape:
 
 Status: ok|partial|blocked
 ## Result
@@ -312,16 +305,23 @@ Status: ok|partial|blocked
 ## Unfinished
 ## Handover
 
-The last non-empty line of result.md MUST be exactly DONE.
+Make DONE the last line of result.md.
 ```
 
 Default `<acceptance>`:
 
 ```
-- The result file below exists and follows the output contract exactly.
-- Every factual claim cites a path that exists in the project.
-- The Verification section reports the exact check and a concrete number.
+- The result file has the shape above, and its last line is DONE.
+- Anything you claim is backed by a file in the project.
+- The Verification section says what you actually checked, and gives a number.
 ```
+
+**The brief opens with the task itself** - no fixed header, no `## Task` label - and the prose
+is written as a note to a person, because Gemini here is set up as a personal assistant and the
+brief is the only instruction it gets. `build_brief` collapses any run of blank lines that an
+empty placeholder leaves, and a test pins the opening (`brief starts with the task, not a
+header`). The calling agent supplies `task`, so the skill carries the same guidance for the
+words it writes.
 
 The template deliberately does **not** emit `[方案]` or `[重]`: those markers do not select
 a model (§6.1).

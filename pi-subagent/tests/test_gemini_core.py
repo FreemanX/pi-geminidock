@@ -111,8 +111,21 @@ class BuildBriefTest(unittest.TestCase):
 
     def test_empty_paths_and_instructions_get_defaults(self):
         brief = core.build_brief(core.TaskSpec(task="t", project_dir=Path("/tmp/p")))
-        self.assertIn("- Allowed paths: /tmp/p.", brief)
-        self.assertIn(core.DEFAULT_INSTRUCTIONS, brief)
+        # Empty paths fall back to the project directory itself.
+        self.assertIn("keep to /tmp/p", brief)
+        # Empty instructions leave no placeholder and no gap of blank lines.
+        self.assertNotIn("<instructions>", brief)
+        self.assertNotIn("\n\n\n", brief)
+
+    def test_brief_starts_with_the_task_not_a_header(self):
+        # The brief should read like a note to a person, not a form: the task
+        # comes first, with no boilerplate above it.
+        brief = core.build_brief(
+            core.TaskSpec(task="Look over the draft and tighten it.", project_dir=Path("/tmp/p"))
+        )
+        self.assertTrue(brief.startswith("Look over the draft and tighten it."))
+        for header in ("Gemini task brief", "## Task", "## Working rules", "## Output contract"):
+            self.assertNotIn(header, brief)
 
     def test_task_text_is_not_re_substituted(self):
         brief = core.build_brief(
