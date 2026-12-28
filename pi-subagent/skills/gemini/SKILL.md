@@ -26,6 +26,10 @@ Route reading-intensive or generative work to `gemini`:
 Keep this work on pi. Gemini cannot do it or does it badly:
 
 - Writing or refactoring code, or writing tests.
+- Image, audio or video generation. This tool is text in, text out: it sends a brief and reads
+  back a written result. Gemini.app here is driven in Task mode, which has no image surface,
+  and nothing in the chain handles attachments. For images, use pi's own `codemode` image
+  models instead.
 - Anything that needs the terminal: git, build, package installs.
 - Commands that need credentials (`gh`, `ssh`) or the network (`curl`).
 - Multi-file edits and long-context code work.

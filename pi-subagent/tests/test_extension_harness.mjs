@@ -310,6 +310,7 @@ async function scenarioSkillDrift() {
 		"gemini",
 		"gemini-app-run",
 		"prepare-pool",
+		"codemode",
 		"gh",
 		"ssh",
 		"curl",
