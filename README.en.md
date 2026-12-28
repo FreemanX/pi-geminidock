@@ -49,10 +49,25 @@
 
 ---
 
+> [!NOTE]
+> **This repository is a fork** of [hejingzhouai/geminidock](https://github.com/hejingzhouai/geminidock), maintained as [FreemanX/pi-geminidock](https://github.com/FreemanX/pi-geminidock). The original design, implementation and credit belong to the upstream author. This fork adds pi integration, a few hardening fixes and English code text on `main` - see [What this fork adds](#what-this-fork-adds).
+
+---
+
 **GeminiDock** is an MIT-licensed local subagent bridge for **Antigravity**, **Codex (CLI & ChatGPT Desktop)**, **Claude Code**, **Cursor**, and **OpenClaw**. It never intercepts traffic, extracts cookies/tokens, or proxies third-party APIs — it strictly uses macOS Accessibility APIs (`AXUIElement`) with a pre-warmed **reusable conversation pool** to delegate coding, unit tests, documentation, and repo research to your locally signed-in `/Applications/Gemini.app` and collect `<project>/.gemini-task/<id>/result.md` without stealing focus or touching your clipboard.
 
 > [!IMPORTANT]
 > **Platform Requirements**: Because Google's official `/Applications/Gemini.app` is `arm64`-only on macOS 15+, the core bridge **requires Apple Silicon (M1–M4+) and macOS 15 (Sequoia)+**. Intel Macs and Windows are not supported for `Gemini.app` dispatch (Windows users can look at Gemini Web workflows like [GemLatch](https://github.com/DicSeek/gemlatch)). The optional [Colab GPU extension](./docs/colab-mcp.md) does not require `Gemini.app` and works on Intel Macs and Linux as well.
+
+---
+
+## What this fork adds
+
+Changes on `main` relative to upstream (`hejingzhouai/geminidock`), all merged by `b50c1a8`:
+
+- **pi integration (`pi-subagent/`)** - makes Gemini a `gemini` tool the pi agent can call directly: a pi extension (the `gemini` tool plus `/gemini`), a `gemini` skill carrying the routing discipline, a `gemini` role that gives a workflow child the tool, and the supporting `pi-gemini` CLI, `gemini_core.py`, brief template and atomic `.gemini-task/` isolation hook. Design: [docs/design-pi-subagent.md](./docs/design-pi-subagent.md). Install and usage: [pi-subagent/README.md](./pi-subagent/README.md).
+- **Hardening** - recursive deletion requires a marker file (`uninstall.sh`, `setup-mcp.sh`, `setup-colab.sh`), non-object JSON no longer crashes (`mcp_server.py`, `colab_mcp_bridge.py`), `status(task_id)` rejects path traversal (`mcp_server.py`), and the sheet button is verified before it is pressed (`ax_helper.swift`); each with regression tests.
+- **English code text** - Chinese prompts and messages in the source are translated to English; prompts and parsers accept both languages, while UI labels and hand-back markers stay as data.
 
 ---
 
@@ -118,7 +133,8 @@ geminidock/
 ├── uninstall.sh            # Clean uninstaller (--dry-run / --all)
 ├── scripts/                # setup-agent.sh & doctor.sh (25-point diagnostics)
 ├── skills/                 # gemini-app & colab-gpu Agent Skills
-├── docs/                   # Setup, host agents, Colab GPU, network gateway & CLI/MCP reference
+├── docs/                   # Setup, host agents, Colab GPU, network gateway, CLI/MCP reference; pi design docs
+├── pi-subagent/            # pi integration: gemini tool extension, skill, role, core, CLI & tests (this fork)
 ├── examples/               # Brief template & host MCP config examples
 └── test_*.py               # 104 zero-dependency unit tests (stock Python 3.9+ verified)
 ```
@@ -144,6 +160,9 @@ bash scripts/doctor.sh
 - [docs/colab-mcp.md](./docs/colab-mcp.md) — Google Colab GPU compute extension (`colab-mcp` + universal bridge)
 - [docs/network-mcp.md](./docs/network-mcp.md) — Web access, `desktop-commander` loopback gateway & Gemini v1.153+ notes
 - [docs/reference.md](./docs/reference.md) — Full CLI commands, exit codes, env vars, MCP schema & zero-popup design
+- [pi-subagent/README.md](./pi-subagent/README.md) — pi integration: the `gemini` tool, skill, role, install and usage
+- [docs/design-pi-subagent.md](./docs/design-pi-subagent.md) — pi integration design (interfaces, brief contract, isolation, exit mapping)
+- [docs/design-context.md](./docs/design-context.md) — Verified environment facts the pi integration design rests on
 - [CHANGELOG.md](./CHANGELOG.md) — Release history
 
 ---

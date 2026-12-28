@@ -49,10 +49,25 @@ _零反代 · 零弹窗 · 原生 Swift `AXUIElement` · 并发非阻塞 stdio M
 
 ---
 
+> [!NOTE]
+> **本仓库是 [hejingzhouai/geminidock](https://github.com/hejingzhouai/geminidock) 的 fork**，以 [FreemanX/pi-geminidock](https://github.com/FreemanX/pi-geminidock) 维护。原项目的设计、实现与全部署名归原作者所有；本 fork 在 `main` 上新增了 pi 接入、若干安全加固与代码文本英文化，详见 [本 fork 的改动](#本-fork-的改动)。
+
+---
+
 **GeminiDock** 是 MIT 开源的本地子代理桥接工具。它不抓包、不反代、不提取 Cookie/Token，仅通过 macOS 官方辅助功能 API（`AXUIElement`）与预建的**复用会话池**，把独立编码、写测试、文档与仓内调研任务后台投递给本机已登录的 `/Applications/Gemini.app`，自动回收 `<项目>/.gemini-task/<id>/result.md` 并支持在同一对话内追问——全程不抢前台、不盖窗口、不动鼠标键盘与剪贴板。
 
 > [!IMPORTANT]
 > **平台限制**：核心功能强依赖 Google 官方 macOS 客户端 `/Applications/Gemini.app`，因此**仅支持 Apple Silicon（M1–M4+ `arm64`）与 macOS 15 (Sequoia)+**，不支持 Intel x86 Mac，暂不支持 Windows（Windows 用户可参考基于 Gemini 网页端的方案，如 [GemLatch](https://github.com/DicSeek/gemlatch)）。可选的 [Colab GPU 扩展](./docs/colab-mcp.md) 不依赖 `Gemini.app`，可在 Intel Mac / Linux 单独使用。
+
+---
+
+## 本 fork 的改动
+
+相对上游 `hejingzhouai/geminidock`，`main` 上新增的全部改动（由 `b50c1a8` 合并）：
+
+- **pi 接入（`pi-subagent/`）** — 把 Gemini 变成 pi agent 可直接调用的 `gemini` 工具：pi 扩展（`gemini` 工具 + `/gemini` 命令）、携带路由纪律的 `gemini` skill、让 workflow 子代理获得该工具的 `gemini` role，以及配套的 `pi-gemini` CLI、`gemini_core.py`、简报模板与 `.gemini-task/` 原子隔离钩子。设计见 [docs/design-pi-subagent.md](./docs/design-pi-subagent.md)，安装与用法见 [pi-subagent/README.md](./pi-subagent/README.md)。
+- **安全加固** — 递归删除前要求标记文件存在（`uninstall.sh`、`setup-mcp.sh`、`setup-colab.sh`）；非对象 JSON 不再崩溃（`mcp_server.py`、`colab_mcp_bridge.py`）；`status(task_id)` 拒绝路径穿越（`mcp_server.py`）；按下弹窗按钮前先校验（`ax_helper.swift`）；以上均补回归测试。
+- **代码文本英文化** — 源码中的中文提示与文案翻译为英文；提示与解析器同时接受中英文，界面标签与交付标记作为数据保持原样。
 
 ---
 
@@ -206,7 +221,8 @@ geminidock/
 ├── skills/
 │   ├── gemini-app/SKILL.md     # Gemini App 子代理调用规范
 │   └── colab-gpu/SKILL.md      # Colab GPU 算力卸载规范与合规红线
-├── docs/                       # 安装手册、宿主接入、Colab 指南、联网网关、技术参考与 SVG 图标
+├── docs/                       # 安装手册、宿主接入、Colab 指南、联网网关、技术参考与 SVG 图标（含 pi 设计文档）
+├── pi-subagent/                # pi 接入：gemini 工具扩展、skill、role、核心、CLI 与测试（本 fork）
 ├── examples/                   # 任务书模板与各宿主 MCP 配置样例
 └── test_*.py                   # 104 项零外部依赖单元测试（兼容系统自带 Python 3.9+）
 ```
@@ -257,6 +273,9 @@ bash install.sh && bash scripts/doctor.sh
 - **Colab GPU 扩展**：[docs/colab-mcp.md](./docs/colab-mcp.md) — 官方 `colab-mcp` 隔离部署、通用桥接层原理与合规边界
 - **联网与网关**：[docs/network-mcp.md](./docs/network-mcp.md) — `desktop-commander` 网关、17 工具 Schema 清洗与 v1.153+ 说明
 - **技术参考**：[docs/reference.md](./docs/reference.md) — 全部 CLI 子命令、退出码、环境变量、MCP Schema 与零弹窗架构
+- **pi 接入**：[pi-subagent/README.md](./pi-subagent/README.md) — `gemini` 工具、skill、role 的安装与用法
+- **pi 接入设计**：[docs/design-pi-subagent.md](./docs/design-pi-subagent.md) — 接口、简报契约、隔离与退出码映射
+- **环境事实**：[docs/design-context.md](./docs/design-context.md) — 设计所依赖的已验证环境事实
 - **配置样例**：[examples/](./examples/) — 任务书模板与各宿主配置示例
 - **更新日志**：[CHANGELOG.md](./CHANGELOG.md)
 
