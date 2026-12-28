@@ -37,41 +37,43 @@ agent converses with; one call in, one result out.
 
 ### 1.3 Capability profile — the normative routing rule
 
-**Route to Gemini** (reading-intensive or generative, no terminal needed):
+**Route to Gemini.** It is a full agent on this Mac, not a text API. Tested capabilities are
+marked; the rest are its own account and are not verified here.
 
-- Online research, source gathering, fact-finding
-- Documents, reports, long-form writing, editing
-- Brainstorming, idea generation, naming, creative writing
-- Error-log / stack-trace analysis
-- Summarising long text, translation
-- **Code review and feedback — read-only over the linked folder**
-- **Cleaning / parsing unstructured data**
-- **Image or media generation, saved as a file.** The tool is an agent harness, not a text API:
-  Gemini writes files, so the brief can name an artifact (an image, a chart, a data file) and
-  Gemini will produce and save it in the task directory, reporting the path in `result.md`.
-  Verified end to end: a watercolour brief returned a real 864x1152 PNG (1,673,483 bytes) whose
-  size and dimensions matched what Gemini reported, and the agent read it back as an image.
-  No pipeline change was needed — an earlier revision of this section wrongly called this out of
-  scope because `gemini-app-run` and the helper carry no image plumbing; they do not need any.
+- **Research and reading** — live web search, source gathering, comparisons, long documents,
+  summarising, translation. *Verified: `google:search` returned a result unattended.*
+- **Writing** — reports, documents, long-form drafting and editing, brainstorming, naming.
+- **Data and documents** — spreadsheets, logs, PDFs, databases, audio, video; charts; PDF
+  (including form filling and LaTeX), Word, Excel, PowerPoint, CSV, Markdown.
+- **Interactive output** — standalone HTML/React apps, dashboards, calculators, reports.
+- **Media** — image generation and editing (*verified: real 864x1152 and 1344x756 PNGs, sizes
+  matching what Gemini reported*), music composition, speech synthesis.
+- **Google Workspace** — Gmail, Chat, Calendar, Tasks, Keep, Drive, Docs, Sheets, Slides,
+  Photos, Contacts, NotebookLM, Maps. *Claimed; not tested, as it would touch live accounts.*
+- **This Mac** — shell commands and Python (*verified: returned real `uname` and `sw_vers`
+  output*), and macOS UI control: clicking, typing, screenshots. *UI control claimed, not tested.*
+- **Code review** over the linked folder, read-only.
+- **Scheduled and recurring background tasks**, memory, custom skills. *Claimed.*
 
-**Keep on pi** (Gemini cannot do these or does them badly):
+**Keep on pi** — not because Gemini cannot, but because the work belongs with the session:
 
-- Writing or refactoring code, tests
-- Anything needing the terminal: git, build, package installs
-- Commands needing credentials (`gh`, `ssh`) or network commands (`curl`)
-- Multi-file edits and long-context code work
+- Changes to the repository under work. The code, tests and commits stay on pi, so they stay
+  reviewable and the git history stays clean (§5).
+- Work that needs this conversation's context, or an answer needed immediately.
 
-**Hard limits, which the design must encode:**
+**Reach limits that are real:**
 
-- No terminal, no network.
-- Filesystem access is confined to the folder Gemini has been granted (§5).
-- Output arrives as files in a task directory (§5).
-- Gemini.app Task mode has **no system prompt**; all instruction travels in the brief.
-- The tool is **slow** — up to `--timeout` minutes (default 15). Callers must not treat it
-  as a fast API.
+- A local shell command that needs the network — a direct `curl`, a package download — is
+  blocked without **interactive** approval, and a background slot has no one to approve it.
+  Unattended network work goes through Google's own search, which needs no approval.
+- Filesystem access is the linked folder, which is usually a **parent** (§5.4).
+- Task mode has **no system prompt**; all instruction travels in the brief.
+- The tool is **slow** — up to `--timeout` minutes (default 15). Callers must not treat it as
+  a fast API.
+- **It can run shell commands as you.** That is the security consequence, and it is why §5.4
+  is not a footnote.
 
-The boundary to state explicitly in the skill: **review and report, never modify.** A code
-review is a report, not a patch.
+The boundary the skill states: **review and report, never modify** the repository.
 
 ---
 
@@ -289,7 +291,7 @@ A few ground rules, so this stays safe:
   those, tell me rather than going to read it.
 - Put anything you produce in this task's folder. Leave the project's own files
   exactly as they are.
-- No terminal, no network. Work from the files you can read.
+- If a step looks destructive or hard to undo, stop and tell me instead of doing it.
 
 <instructions>
 ## How it is judged
@@ -403,23 +405,36 @@ The brief confines output to the task directory and names the allowed paths (§4
 Gemini's files are inputs. The main agent reads them and does the copy/edit/commit itself.
 **Gemini writes, the main agent commits.**
 
-### 5.4 The grant is wider than the project
+### 5.4 The grant is wider than the project, and it is not a sandbox
 
 The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent*
-so all children work. So Gemini can read sibling projects. This is an instruction-level, not
-sandbox-level, boundary. Confirmed on this machine: `resolve-mount --dir <a project under
-~/Projects>` returns `folder_mode: "parent"` with `mount_dir: /Users/example/Projects`, so a
-task in one project can read every sibling. Three layers:
+so all children work, so Gemini can read sibling projects. Confirmed on this machine:
+`resolve-mount --dir <a project under ~/Projects>` returns `folder_mode: "parent"` with
+`mount_dir: /Users/example/Projects`, so a task in one project can read every sibling.
 
-1. The brief names the allowed paths and forbids reading outside them (§4.2).
-2. The default acceptance asks every claim to cite an in-project path — a weak but real
-   signal to the reviewing agent.
-3. **A true narrowing exists**: link the *project* instead of the parent, and
-   `resolve-mount --dir <project>` returns `exact` (`docs/setup.md`), so the grant is
-   exactly that folder. Cost: one Connected-Folder entry and one pool per project.
+**It is worse than reading.** Gemini runs shell commands as the logged-in user — verified: an
+unattended background slot returned real `uname` and `sw_vers` output — and can drive macOS apps
+through the UI. The folder grant is therefore a *scope hint for the brief*, not a sandbox: a
+task that decided to run `rm -rf ~` would not be stopped by it. Nothing in this design
+constrains Gemini beyond its own approval model, and a background slot has no one present to
+approve anything.
 
-State the caveat in the tool description and the skill; use the per-project link for a
-sensitive repository.
+Four layers reduce the risk:
+
+1. The brief names the allowed paths and asks Gemini to stop and report rather than reach
+   outside them (§4.2). This is an instruction to a cooperating agent.
+2. The brief tells it to leave the project's own files alone and to put what it produces in the
+   task directory (§4.2), so the repository is protected by instruction.
+3. The default acceptance asks every claim to be backed by a file in the project, which gives
+   the reviewing agent a signal.
+4. **A true narrowing exists for the folder**: link the *project* instead of the parent, and
+   `resolve-mount --dir <project>` returns `exact` (`docs/setup.md`), so the folder grant is
+   exactly that folder. It does **not** narrow shell access. Cost: one Connected-Folder entry
+   and one pool per project.
+
+State this plainly in the README and the skill. The honest summary: delegating to Gemini is
+delegating to a shell with your permissions, and these layers protect the repository and the
+review workflow, not the machine.
 
 ---
 

@@ -6,7 +6,7 @@ A few ground rules, so this stays safe:
   those, tell me rather than going to read it.
 - Put anything you produce in this task's folder. Leave the project's own files
   exactly as they are.
-- No terminal, no network. Work from the files you can read.
+- If a step looks destructive or hard to undo, stop and tell me instead of doing it.
 
 <instructions>
 ## How it is judged

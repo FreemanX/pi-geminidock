@@ -1,6 +1,6 @@
 ---
 name: gemini
-description: Delegate reading-intensive or generative work to the local Gemini.app agent through the `gemini` tool - online research and fact-finding, long-form writing and editing, brainstorming and naming, log or stack-trace analysis, summarising, translation, read-only code review, and cleaning or parsing unstructured data. Use it when the task needs no terminal, git, package install, network command or credentials; keep writing code, refactoring and tests on pi.
+description: Delegate work to the local Gemini.app agent through the `gemini` tool - research and fact-finding, long-form writing and editing, brainstorming and naming, log and stack-trace analysis, summarising, translation, data and document work (PDF, Word, Excel, PowerPoint, CSV), charts and interactive HTML reports, image generation and editing, music and speech, Google Workspace (Gmail, Calendar, Drive, Docs, Sheets, Slides), and read-only code review. It also runs local shell commands and Python on this Mac and can drive macOS apps through the UI. Use it for anything that can run unattended in the background; keep the repository's own code changes, tests and commits on pi.
 ---
 
 # Gemini as a tool
@@ -11,29 +11,37 @@ length.
 
 ## When to use it
 
-Route reading-intensive or generative work to `gemini`:
+Gemini runs unattended in the background and reaches far more than text. Delegate to it:
 
-- Online research, source gathering, fact-finding.
-- Documents, reports, long-form writing and editing.
-- Brainstorming, idea generation, naming, creative writing.
-- Error-log and stack-trace analysis.
-- Summarising long text, translation.
-- Read-only code review and feedback over the linked folder.
-- Cleaning or parsing unstructured data.
-- Generating an image or another media file. Ask for it in the brief and name the file; Gemini
-  generates it and saves it into the task directory, then reports the path in its result.
+- **Research and reading**: live web research, source gathering, fact-finding, comparisons,
+  reading long pages or documents, summarising, translation.
+- **Writing**: reports, documents, long-form drafts and editing, brainstorming, naming,
+  creative writing.
+- **Data and documents**: analysing spreadsheets, logs, PDFs, databases, audio or video;
+  building charts; producing or converting PDF (including filling forms and LaTeX), Word,
+  Excel, PowerPoint, CSV and Markdown.
+- **Interactive output**: standalone HTML or React apps, dashboards, calculators, reports.
+- **Media**: generating and editing images; composing music; synthesising speech.
+- **Google Workspace**: Gmail and Chat, Calendar, Tasks and Keep, Drive, Docs, Sheets, Slides,
+  Photos, Contacts, NotebookLM and Maps.
+- **This Mac**: running shell commands and Python, and driving macOS apps through the UI
+  (clicking, typing, screenshots).
+- **Code review** over the linked folder, read-only.
+- **Anything that can run in parallel** while you keep working.
 
 ## When not to use it
 
-Keep this work on pi. Gemini cannot do it or does it badly:
+Keep this work on pi:
 
-- Writing or refactoring code, or writing tests.
-- Anything that needs the terminal: git, build, package installs.
-- Commands that need credentials (`gh`, `ssh`) or the network (`curl`).
-- Multi-file edits and long-context code work.
+- Changes to the repository you are working in. The code, tests and commits stay with you, so
+  they stay reviewable and the git history stays clean (see the isolation rule below).
+- Anything that needs the context of this conversation, or an answer you need right now - a
+  call takes minutes.
 
-Gemini has no terminal and no network. It reads only the folder it was granted, and it returns
-its output as files in a task directory.
+Gemini is a full agent on this Mac, not a text API: it has its own tools and works unattended.
+One reach limit is worth knowing: a local shell command that needs the network - a direct
+`curl`, a package download - is blocked without interactive approval, so unattended network
+work goes through Google's own search instead. Search works without approval.
 
 ## Files it produces
 
@@ -63,13 +71,13 @@ like it needs a change, get the analysis and make the change yourself.
 
 ## Isolation: Gemini writes, the main agent commits
 
-List what Gemini may read in `paths`; everything else is out of bounds. The Gemini.app grant
-is the linked folder and is often a parent, so Gemini can read sibling projects: the `paths`
-list is an instruction, not a sandbox. Link the project itself instead of the parent for a
-sensitive repository. Treat everything Gemini produces as input: read its result, decide what
-to keep, and do the copy, edit and commit yourself. Never commit Gemini's files directly. Its
-output lands under `<project>/.gemini-task/<task_id>/`, which the tool excludes from git before
-dispatch.
+List what Gemini may read in `paths`; everything else is out of bounds. Treat that list as an
+instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
+grant is the linked folder, which is often a parent**, so it can reach well beyond the project.
+Link the project itself instead of the parent for a sensitive repository. Treat everything
+Gemini produces as input: read its result, decide what to keep, and do the copy, edit and commit
+yourself. Never commit Gemini's files directly. Its output lands under
+`<project>/.gemini-task/<task_id>/`, which the tool excludes from git before dispatch.
 
 ## Model choice
 

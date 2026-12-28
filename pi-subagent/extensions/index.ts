@@ -87,11 +87,12 @@ const geminiTool = defineTool({
 	name: "gemini",
 	label: "Gemini",
 	description:
-		"Delegate a reading-intensive or generative task (research, writing, brainstorming, log or " +
-		"stack-trace analysis, read-only code review, cleaning unstructured data, image generation) to " +
-		"the local Gemini agent and return its result. Gemini has no terminal and no network, can read " +
-		"only files under the linked folder, and is slow: a call can take minutes. Pass a brief in " +
-		"`task`. It can also save files (an image, a chart) beside its result and name the path.",
+		"Delegate a task to the local Gemini.app agent and return its result. It is a full agent on " +
+		"this Mac: research, writing, data and document work (PDF, Office, CSV), charts and HTML " +
+		"reports, image generation and editing, music and speech, Google Workspace, read-only code " +
+		"review, and local shell commands. It runs unattended and is slow - a call can take minutes - " +
+		"so send work that can proceed in the background. Pass a brief in `task`; it can also save " +
+		"files (an image, a chart) beside its result and name the path.",
 	exposure: "direct",
 	parameters: geminiParameters,
 	async execute(_toolCallId, params, signal, onUpdate, ctx) {

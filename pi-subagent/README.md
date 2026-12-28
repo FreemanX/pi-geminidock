@@ -75,17 +75,24 @@ therefore roughly 310-330 tokens, inside the design's 250-380 estimate.
 
 ## Security caveat
 
-The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent* so
-all its children work. That grant is therefore usually wider than the project: Gemini can read
-sibling projects. This is an **instruction-level boundary, not a sandbox**.
+Gemini runs as a full agent on this Mac, and it is **not sandboxed**:
 
-Three layers reduce the risk:
+- The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent* so
+  all its children work, so it can read sibling projects.
+- **It can run shell commands as you.** Verified: an unattended task returned real `uname` and
+  `sw_vers` output. It can also drive macOS apps through the UI.
 
-1. The brief names the allowed `paths` and forbids reading outside them.
-2. The default acceptance asks every claim to cite a path that exists in the project.
-3. Link the **project** instead of the parent to narrow the grant to exactly that folder:
-   `gemini-app-run resolve-mount --dir <project>` then returns `exact`. Use the per-project link
-   for a sensitive repository; the cost is one Connected-Folder entry and one pool per project.
+So delegating to Gemini is delegating to a shell with your permissions. The layers below protect
+the repository and the review workflow, **not the machine**:
+
+1. The brief names the allowed `paths` and asks Gemini to stop and report rather than reach
+   outside them.
+2. The brief tells it to leave the project's own files alone and to put what it produces in the
+   task directory.
+3. The default acceptance asks every claim to be backed by a file in the project.
+4. Link the **project** instead of the parent to narrow the *folder* grant to exactly that
+   folder: `gemini-app-run resolve-mount --dir <project>` then returns `exact`. This does not
+   narrow shell access. The cost is one Connected-Folder entry and one pool per project.
 
 ## Pool provisioning
 
