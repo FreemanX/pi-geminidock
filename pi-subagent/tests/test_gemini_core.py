@@ -55,6 +55,15 @@ EXIT_13_STDERR = {
         "signal 15 received before dispatch started; exit 13 so the caller can retry "
         "or fall back (task 20250101-000000)"
     ),
+    # Captured verbatim from a real dispatch on 2026-12-28 (ax_helper.swift:1822).
+    "empty pool": (
+        "Dispatch failed (exit code 13): No idle reusable conversation mounted on "
+        "/Users/example/Projects was found (0 busy). To avoid ConnectedFolderNSMenu "
+        "popping up and stealing focus, dispatch forbids popup slot-building by "
+        "default; first run `gemini-app-run prepare-pool --dir "
+        "/Users/example/Projects` once to pre-create conversation slots, or pass "
+        "`--allow-folder-menu` explicitly."
+    ),
 }
 
 
@@ -182,10 +191,11 @@ class ClassifyExitTest(unittest.TestCase):
         self.assertEqual(outcome.status, "done")
         self.assertEqual(outcome.result_path, task_dir / "result.md")
 
-    def test_six_distinct_exit_13_causes(self):
+    def test_seven_distinct_exit_13_causes(self):
         expected = {
             "folder not linked": ("Connected Folders", False),
             "pool all busy": ("prepare-pool", False),
+            "empty pool": ("no free conversation slot", False),
             "dispatch lock timeout": ("dispatch lock", True),
             "dispatch phase timeout": ("dispatch phase", True),
             "app closed": ("reopen", False),
@@ -202,7 +212,7 @@ class ClassifyExitTest(unittest.TestCase):
                 self.assertIn(needle, outcome.message)
                 self.assertEqual(outcome.retryable, retryable)
                 messages.append(outcome.message)
-        self.assertEqual(len(set(messages)), 6, "each exit-13 cause needs its own message")
+        self.assertEqual(len(set(messages)), 7, "each exit-13 cause needs its own message")
 
     def test_pool_all_busy_names_its_fix(self):
         outcome = core.classify_exit(13, EXIT_13_STDERR["pool all busy"], None)

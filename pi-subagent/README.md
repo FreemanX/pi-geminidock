@@ -85,13 +85,17 @@ Three layers reduce the risk:
 
 ## Pool provisioning
 
-Dispatch is serialized behind one lock, so a wide fan-out is a queued fan-out: N calls dispatch
-in sequence, then run with as much concurrency as one GUI app provides. Create the slots before
-fanning out, and keep the concurrency at or below the free slot count:
+**Provision before the first dispatch.** A linked parent with no free conversation slot cannot
+dispatch at all: building a slot opens the Connected-Folder menu and steals focus, so dispatch
+refuses by default and exits 13. A dispatch then consumes its slot, so the pool can empty
+again. Create slots up front, and keep the concurrency at or below the free count:
 
 ```bash
 gemini-app-run prepare-pool --dir <linked-parent> --count N
 ```
+
+Dispatch is also serialized behind one lock, so a wide fan-out is a queued fan-out: N calls
+dispatch in sequence, then run with as much concurrency as one GUI app provides.
 
 Pool slots are real conversations in the Gemini sidebar and accumulate; the reuse engine leaves
 your own normal chats alone.

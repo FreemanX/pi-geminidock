@@ -78,10 +78,11 @@ The tool returns a status and a message; the underlying CLI exit code maps like 
 the screen is locked, ask the user to unlock it and retry the same call; otherwise tell them to
 install or start Gemini.app.
 - `12` session or task-mode error: retry once, then report it.
-- `13` overloaded or unlinked: this one code covers several causes - folder not linked, all
-  pool slots busy, a dispatch lock or phase timeout, or the app was closed. Read the message:
-  for "not linked" ask the user to link the folder; for "pool busy" provision slots (below);
-  do not blindly retry.
+- `13` overloaded or unlinked: this one code covers several causes - folder not linked, an
+  empty pool, all pool slots busy, a dispatch lock or phase timeout, or the app was closed.
+  Read the message: for "not linked" ask the user to link the folder; for an empty pool or
+  busy slots, provision slots (below) - every dispatch needs its own slot, so a fresh linked
+  parent cannot dispatch until `prepare-pool` has run once. Do not blindly retry.
 - `16` stopped without `DONE`: partial; read the partial result and continue in the same
   conversation if needed.
 - `17` human confirmation pending: blocked; tell the user a card is waiting in Gemini.

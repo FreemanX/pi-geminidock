@@ -55,6 +55,16 @@ EXIT_13_CAUSES = (
         "to add slots.",
     ),
     (
+        # ax_helper.swift:1822. A fresh linked parent has no slot, and dispatch
+        # refuses to build one because it steals focus.
+        "No idle reusable conversation mounted on",
+        False,
+        "no free conversation slot exists for the linked parent, and dispatch will "
+        "not build one by default because that steals focus. Run "
+        "`gemini-app-run prepare-pool --dir <linked-parent> --count N` to pre-create "
+        "slots, then retry. Each dispatch that runs at the same time needs its own slot.",
+    ),
+    (
         "is not inside any linked parent directory",
         False,
         "the project folder is not linked in Gemini.app; add it, or a parent of "

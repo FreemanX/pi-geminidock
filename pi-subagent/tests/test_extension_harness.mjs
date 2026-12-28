@@ -309,6 +309,7 @@ async function scenarioSkillDrift() {
 		...Object.keys(gemini.parameters.properties),
 		"gemini",
 		"gemini-app-run",
+		"prepare-pool",
 		"gh",
 		"ssh",
 		"curl",

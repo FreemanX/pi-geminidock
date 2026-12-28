@@ -470,9 +470,15 @@ Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
 | 130 | interrupted | `error` | yes | report cancellation |
 
 **Exit 13 is overloaded** and must be sub-classified, not reported as one thing. It is
-emitted for: folder not linked; `pool_all_busy`; dispatch-lock timeout (`:2556`, `:2670`,
-`:2743`); dispatch-phase timeout (`:2577`, `:2661`, `:2736`); Gemini.app manually closed
-(`:2657`); and a signal before dispatch starts (`:2520-2527`).
+emitted for: folder not linked; `pool_all_busy`; **an empty pool** (`ax_helper.swift:1822` —
+a linked parent with no free slot, which dispatch refuses to build because building steals
+focus); dispatch-lock timeout (`:2556`, `:2670`, `:2743`); dispatch-phase timeout (`:2577`,
+`:2661`, `:2736`); Gemini.app manually closed (`:2657`); and a signal before dispatch starts
+(`:2520-2527`).
+
+The empty pool is the one that bites on a first run, and it recurs: a dispatch consumes its
+slot, so a linked parent can be at zero again. Provisioning is therefore not only a fan-out
+concern (§8.1) — a fresh linked parent cannot dispatch at all until `prepare-pool` runs.
 
 `classify_exit` therefore inspects stderr for the `pool_all_busy` field and the lock/timeout
 wording, and reports which cause applies, with the fix in `message`. Never dispatch without
