@@ -255,23 +255,30 @@ message is sent as `/skill:gemini ...` with `expandPromptTemplates: true`, so th
 starts with the skill body already in context: the agent reads the discipline before it
 writes the brief.
 
-### 3.4 Session chat
+### 3.4 Session chats
 
-Each pi session keeps one Gemini chat, so context carries over between calls in a session
-and never leaks across sessions.
+Each pi session owns its own Gemini chats, up to **4 running at the same time**, so context
+carries over within a session, parallel calls fan out across chats, and nothing leaks
+across sessions.
 
 - The extension passes `ctx.sessionManager.getSessionId()` as `--session-id`.
-- `gemini_core` keeps `<state-dir>/pi_sessions.json` (`{"chats": {session_id: {conv_id,
-  updated}}}`), written atomically.
-- First call in a session: no mapping, so the dispatch carries `--new-chat`; the outcome
-  names the chat (`chat <conv_id> (new chat for this session)`) and the mapping is saved.
-- Later calls: the dispatch carries `--conv-id <mapped>`; the outcome says
-  `(this session's chat)`.
-- `new_chat: true` on the tool forces a fresh chat and rebinds the session to it.
-- A chat that is gone (exit 18, "was not found or is unavailable") is forgotten and
-  replaced once by a new chat; a chat that is still finishing its last turn (exit 18, "is
-  still running") is waited for (10 s polls, up to two minutes) and then reported, so the
-  caller passes `new_chat: true` when it is truly stuck.
+- `gemini_core` keeps `<state-dir>/pi_sessions.json` (`{"sessions": {session_id: {"chats":
+  [{conv_id, updated, busy_pid}, ...]}}}`), most recent first, 8 chats remembered,
+  written atomically under an `flock` on `pi_sessions.lock` (parallel `pi-gemini`
+  processes of one session share the store).
+- Choosing a chat: without `new_chat`, the most recently used chat that is not busy is
+  continued with `--conv-id`; when none is free the call opens a new chat with `--new-chat`,
+  as long as fewer than 4 chats of the session are running. With 4 running it waits for a
+  slot (10 s polls, up to five minutes), then reports exit 18.
+- `busy_pid` is this module's own concurrency signal: a dispatch marks its chat busy for
+  the whole task (a new chat reserves a pending slot before its conv id is known), and
+  clears it in a `finally`. A dead pid is ignored, so a killed process never blocks a slot.
+- `new_chat: true` always opens a new chat (subject to the same slot cap) and puts it at
+  the front of the session's list; the older chats stay in the list for reuse.
+- A chat that is gone (exit 18, "was not found or is unavailable") is forgotten and the
+  call picks the next chat or opens a new one. A chat that is still finishing its last
+  turn (exit 18, "is still running") is waited for (10 s polls, up to three minutes) when
+  no sibling dispatch is running; a parallel call moves on to another chat instead.
 - `--new-chat` in `gemini-app-run` sets `force_new_conv` and passes `--new-chat` to the
   helper, which skips the reuse scan and opens the chat through the folder menu. This is
   what removes the slow reuse scan (up to 15 sidebar candidates, ~55-60 s) that a pool
@@ -561,8 +568,8 @@ dispatch.lock"* (`gemini-app-run:1043`), with an 8-minute dispatch-phase bound (
 as much concurrency as one GUI app provides.
 
 The tool description and the skill must say so. With session chats (§3.4) a wide fan-out
-needs no pool provisioning: pass `new_chat: true` on each independent call, so each gets its
-own chat, and the calls queue behind the dispatch lock.
+needs no pool provisioning and no extra argument: parallel calls spread across the session's
+chats, up to 4 running at once, and queue behind the dispatch lock for the dispatch phase.
 
 ### 8.2 The tool is slow, and that is the design's shape
 

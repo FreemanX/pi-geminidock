@@ -66,24 +66,27 @@ know; an unknown name fails and the switchable list comes back in the message.
 Treat the result as input. Read it, decide what to keep, and do the copy, edit and commit
 yourself: **Gemini writes, the main agent commits.**
 
-## Session chat
+## Session chats
 
-Each pi session keeps one Gemini chat. The first `gemini` call in a session opens a new chat
-and the outcome names it (`chat <conv_id> (new chat for this session)`); later calls continue
-that chat, so context carries over, and the outcome says `(this session's chat)`. Chats are
-never reused across pi sessions.
+A pi session owns its own Gemini chats and runs up to **4 at the same time**. The first call in
+a session opens a new chat and the outcome names it (`chat <conv_id> (new chat for this
+session)`). A later call continues the most recently used chat that is free and the outcome
+says `(this session's chat)`; when that chat is busy, the call opens another one, so parallel
+calls fan out across chats with no extra argument. Chats are never reused across pi sessions.
 
-Pass `new_chat: true` to open a fresh chat for an unrelated task, or when the session's chat
-is still busy after the wait (exit 18). For a wide fan-out, pass `new_chat: true` on each
-independent call: the calls queue behind the dispatch lock, each with its own chat.
+Pass `new_chat: true` to open a fresh chat for an unrelated task; it waits for a free slot when
+4 chats are already running. A fifth parallel call waits for one of the 4 to finish (10 s polls,
+up to five minutes), then reports exit 18 if the wait expires.
 
 Right after a task writes `DONE`, its chat can still be finishing the turn for a minute or
-two. A follow-up waits for that (10 s polls, up to two minutes) instead of failing. A chat
-that is gone is forgotten and replaced once by a new chat.
+two. A lone follow-up waits for that (10 s polls, up to three minutes) instead of losing the
+context; a parallel call moves to another chat. A chat that is gone is forgotten and replaced
+by a new chat.
 
-The binding lives in `<state-dir>/pi_sessions.json` (`GEMINI_APP_RUN_STATE_DIR`, default
-`/tmp/gemini-app-run-state`). Delete that file or that entry to forget a binding; a chat that
-is gone is also forgotten and replaced automatically.
+The store lives in `<state-dir>/pi_sessions.json` (`GEMINI_APP_RUN_STATE_DIR`, default
+`/tmp/gemini-app-run-state`): `{"sessions": {session_id: {"chats": [{conv_id, updated,
+busy_pid}, ...]}}}`. A session remembers its 8 most recent chats. Delete the file or an entry
+to forget a binding.
 
 ## `/gemini` and the skill
 

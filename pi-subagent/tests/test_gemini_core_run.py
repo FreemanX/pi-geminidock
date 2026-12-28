@@ -43,10 +43,18 @@ record = os.environ.get("FAKE_GEMINI_RECORD", "")
 if record:
     pathlib.Path(record).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
 
-if args.conv_id and os.environ.get("FAKE_GEMINI_CONV_MISSING") == "1":
+if args.conv_id and os.environ.get("FAKE_GEMINI_CONV_MISSING") == args.conv_id:
     sys.stderr.write(
         f"Error (exit code 18): the original conversation {args.conv_id} was not found "
         "or is unavailable; cannot follow up, dispatch a new one instead.\\n"
+    )
+    sys.stderr.flush()
+    sys.exit(18)
+
+if args.conv_id and os.environ.get("FAKE_GEMINI_CONV_BUSY") == args.conv_id:
+    sys.stderr.write(
+        f"Error (exit code 18): the original conversation {args.conv_id} is still running; "
+        "cannot follow up, dispatch a new one instead.\\n"
     )
     sys.stderr.flush()
     sys.exit(18)
@@ -218,6 +226,20 @@ class RunTest(unittest.TestCase):
             json.dumps({"task_id": FAKE_TASK_ID, "conv_id": conv_id}), encoding="utf-8"
         )
 
+    def _seed_chats(self, *entries):
+        """Write the session store directly: each entry is (conv_id, busy_pid)."""
+        store = {
+            "sessions": {
+                "s1": {
+                    "chats": [
+                        {"conv_id": conv_id, "updated": 0, "busy_pid": pid}
+                        for conv_id, pid in entries
+                    ]
+                }
+            }
+        }
+        (self.state_dir / "pi_sessions.json").write_text(json.dumps(store), encoding="utf-8")
+
     def test_session_first_call_opens_a_new_chat(self):
         self._write_conv_state("conv-1")
         outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
@@ -237,7 +259,7 @@ class RunTest(unittest.TestCase):
         self.assertNotIn("--new-chat", argv)
         self.assertEqual(outcome.chat_action, "reused")
 
-    def test_new_chat_opens_a_fresh_chat_and_rebinds_the_session(self):
+    def test_new_chat_opens_a_fresh_chat_and_keeps_the_old_one(self):
         core.remember_session_chat("s1", "conv-1")
         self._write_conv_state("conv-2")
         outcome = core.run(self._spec(session_id="s1", new_chat=True), timeout_min=15)
@@ -245,7 +267,52 @@ class RunTest(unittest.TestCase):
         self.assertIn("--new-chat", argv)
         self.assertNotIn("--conv-id", argv)
         self.assertEqual(outcome.chat_action, "new")
-        self.assertEqual(core.session_chat("s1"), "conv-2")
+        self.assertEqual(core.session_chats("s1"), ["conv-2", "conv-1"])
+
+    def test_a_busy_chat_is_skipped_for_an_idle_one(self):
+        self._seed_chats(("conv-1", os.getpid()), ("conv-2", 0))
+        self._write_conv_state("conv-2")
+        outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        argv = self._argv()
+        self.assertEqual(argv[argv.index("--conv-id") + 1], "conv-2")
+        self.assertEqual(outcome.chat_action, "reused")
+
+    def test_parallel_call_opens_a_new_chat_when_all_chats_are_busy(self):
+        self._seed_chats(("conv-1", os.getpid()))
+        self._write_conv_state("conv-2")
+        outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        argv = self._argv()
+        self.assertIn("--new-chat", argv)
+        self.assertNotIn("--conv-id", argv)
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertEqual(core.session_chats("s1"), ["conv-2", "conv-1"])
+
+    def test_concurrency_cap_reports_when_every_chat_is_busy(self):
+        pid = os.getpid()
+        self._seed_chats(("c1", pid), ("c2", pid), ("c3", pid), ("c4", pid))
+        with mock.patch.object(core, "SESSION_SLOT_WAIT_RETRIES", 0):
+            outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
+        self.assertEqual(outcome.status, "error")
+        self.assertEqual(outcome.exit_code, 18)
+        self.assertTrue(outcome.retryable)
+        self.assertIn("all 4 Gemini chats", outcome.message)
+        self.assertFalse(self.record.exists(), "no dispatch may run when the cap is reached")
+
+    def test_concurrency_cap_counts_pending_new_chat_slots(self):
+        pid = os.getpid()
+        self._seed_chats(("c1", pid), ("c2", pid), ("c3", pid), ("", pid))
+        with mock.patch.object(core, "SESSION_SLOT_WAIT_RETRIES", 0):
+            outcome = core.run(self._spec(session_id="s1", new_chat=True), timeout_min=15)
+        self.assertEqual(outcome.exit_code, 18)
+        self.assertIn("all 4 Gemini chats", outcome.message)
+        self.assertFalse(self.record.exists())
+
+    def test_session_history_is_capped(self):
+        for index in range(core.SESSION_CHAT_HISTORY + 2):
+            core.remember_session_chat("s1", f"conv-{index}")
+        chats = core.session_chats("s1")
+        self.assertEqual(len(chats), core.SESSION_CHAT_HISTORY)
+        self.assertEqual(chats[0], f"conv-{core.SESSION_CHAT_HISTORY + 1}")
 
     def test_no_session_uses_neither_chat_flag(self):
         outcome = core.run(self._spec(), timeout_min=15)
@@ -257,32 +324,75 @@ class RunTest(unittest.TestCase):
     def test_missing_session_chat_is_forgotten_and_replaced_once(self):
         core.remember_session_chat("s1", "conv-gone")
         self._write_conv_state("conv-2")
-        os.environ["FAKE_GEMINI_CONV_MISSING"] = "1"
+        os.environ["FAKE_GEMINI_CONV_MISSING"] = "conv-gone"
         outcome = core.run(self._spec(session_id="s1"), timeout_min=15)
         self.assertEqual(outcome.status, "done")
         self.assertEqual(outcome.chat_action, "new")
         argv = self._argv()
         self.assertIn("--new-chat", argv)
-        self.assertEqual(core.session_chat("s1"), "conv-2")
+        self.assertEqual(core.session_chats("s1"), ["conv-2"])
 
-    def test_exit_18_still_running_waits_then_reports(self):
+    def test_exit_18_still_running_waits_then_spills(self):
         core.remember_session_chat("s1", "conv-1")
-        os.environ["FAKE_GEMINI_EXIT"] = "18"
-        os.environ["FAKE_GEMINI_STDERR"] = (
-            "Error (exit code 18): the original conversation conv-1 is still running; "
-            "cannot follow up, dispatch a new one instead."
-        )
+        self._write_conv_state("conv-2")
+        os.environ["FAKE_GEMINI_CONV_BUSY"] = "conv-1"
         progress = []
-        with mock.patch.object(core, "CONV_BUSY_WAIT_SEC", 0), mock.patch.object(
-            core, "CONV_BUSY_RETRIES", 1
+        with mock.patch.object(core, "SESSION_WAIT_POLL_SEC", 0), mock.patch.object(
+            core, "SESSION_FINISH_WAIT_RETRIES", 1
         ):
             outcome = core.run(self._spec(session_id="s1"), timeout_min=15, on_progress=progress.append)
-        self.assertEqual(outcome.status, "error")
-        self.assertEqual(outcome.exit_code, 18)
-        self.assertTrue(outcome.retryable)
-        self.assertIn("new_chat", outcome.message)
+        # The busy chat was waited for once, then skipped for a new chat.
         self.assertTrue(any("still finishing" in line for line in progress), progress)
-        self.assertEqual(core.session_chat("s1"), "conv-1")
+        self.assertEqual(outcome.status, "done")
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertEqual(core.session_chats("s1"), ["conv-2", "conv-1"])
+
+    def test_task_state_lookup_ignores_a_sibling_task_with_a_prefix_id(self):
+        tasks = self.state_dir / "tasks"
+        tasks.mkdir(exist_ok=True)
+        (tasks / f"{FAKE_TASK_ID}-01-111.json").write_text(
+            json.dumps({"task_id": f"{FAKE_TASK_ID}-01", "conv_id": "conv-sibling"}),
+            encoding="utf-8",
+        )
+        (tasks / f"{FAKE_TASK_ID}-222.json").write_text(
+            json.dumps({"task_id": FAKE_TASK_ID, "conv_id": "conv-own"}), encoding="utf-8"
+        )
+        self.assertEqual(core._read_task_state(FAKE_TASK_ID).get("conv_id"), "conv-own")
+        self.assertEqual(core._read_task_state(f"{FAKE_TASK_ID}-01").get("conv_id"), "conv-sibling")
+
+    def test_concurrency_cap_is_atomic_under_parallel_reservations(self):
+        # The count and the reservation are one locked step, so parallel
+        # processes cannot both see a free slot and exceed the cap.
+        import threading
+
+        results = []
+        barrier = threading.Barrier(8)
+
+        def reserve():
+            barrier.wait()
+            results.append(core._try_reserve_chat_slot("s1", os.getpid()))
+
+        threads = [threading.Thread(target=reserve) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sum(1 for ok in results if ok), core.SESSION_MAX_CONCURRENT)
+        entries = core._read_sessions()["s1"]["chats"]
+        self.assertEqual(len(entries), core.SESSION_MAX_CONCURRENT)
+
+    def test_a_chat_held_by_another_process_cannot_be_claimed(self):
+        # pid 1 is always alive; the claim must be refused while it holds the chat.
+        self._seed_chats(("conv-1", 1))
+        self.assertFalse(core._mark_chat_busy("s1", "conv-1", os.getpid()))
+        self.assertFalse(core._mark_chat_busy("s1", "conv-unknown", os.getpid()))
+
+    def test_a_free_chat_can_be_claimed_and_released(self):
+        self._seed_chats(("conv-1", 0))
+        self.assertTrue(core._mark_chat_busy("s1", "conv-1", os.getpid()))
+        self.assertTrue(core._entry_busy(core._read_sessions()["s1"]["chats"][0]))
+        core._clear_chat_busy("s1", "conv-1", os.getpid())
+        self.assertFalse(core._entry_busy(core._read_sessions()["s1"]["chats"][0]))
 
     def test_result_path_is_taken_from_the_last_stdout_line(self):
         # gemini-app-run's success contract: stdout's last line is the absolute

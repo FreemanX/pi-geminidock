@@ -99,8 +99,8 @@ const geminiTool = defineTool({
 		"reports, image generation and editing, music and speech, Google Workspace, read-only code " +
 		"review, and local shell commands. It runs unattended and is slow - a call can take minutes - " +
 		"so send work that can proceed in the background. Pass a brief in `task`; it can also save " +
-		"files (an image, a chart) beside its result and name the path. Each session keeps one " +
-		"chat; pass `new_chat` for a new one.",
+		"files (an image, a chart) beside its result and name the path. A session runs up to 4 " +
+		"chats at once; pass `new_chat` for a fresh one.",
 	exposure: "direct",
 	parameters: geminiParameters,
 	async execute(_toolCallId, params, signal, onUpdate, ctx) {

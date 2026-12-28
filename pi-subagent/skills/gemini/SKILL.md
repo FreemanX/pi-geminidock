@@ -61,15 +61,17 @@ instead. Search works without approval.
 
 ### The session chat
 
-Each pi session keeps one Gemini chat. The first `gemini` call in a session opens a new chat and
-the outcome names it: `chat <conv_id> (new chat for this session)`. Later calls continue that
-chat, so context carries over; the outcome then says `(this session's chat)`. A chat is never
-reused across pi sessions.
+A pi session owns its own Gemini chats and runs up to 4 of them at the same time. The first
+call in a session opens a new chat and the outcome names it: `chat <conv_id> (new chat for this
+session)`. A later call continues the most recently used chat that is free; the outcome then
+says `(this session's chat)`. When the chat is busy the call opens another one, so parallel
+calls fan out across chats without an extra argument. A chat is never reused across pi
+sessions.
 
-Pass `new_chat: true` to open a fresh chat for a task unrelated to the previous one. Pass
-`new_chat: true` on each call when you fan out several independent tasks at once. A chat that
-is gone is replaced once automatically; a chat that is still finishing its last turn is waited
-for, and only a chat that stays busy comes back as exit 18.
+Pass `new_chat: true` to open a fresh chat for a task unrelated to the previous one; it waits
+for a free slot when 4 chats are already running. A chat that is gone is replaced
+automatically; a chat that is still finishing its last turn is waited for, and only a chat
+that stays busy comes back as exit 18.
 
 ### Write a brief, not a query
 
@@ -139,8 +141,8 @@ The tool returns a status and a message; the underlying CLI exit code maps like 
 - `16` stopped without `DONE`: partial; read the partial result and continue in the same
   conversation if needed.
 - `17` human confirmation pending: blocked; tell the user a card is waiting in Gemini.
-- `18` the session's chat is busy or gone: a gone chat is replaced once by a new chat; a busy
-  chat was waited for, so pass `new_chat: true` to start a new chat.
+- `18` the session's chat is busy or gone, or all 4 chats of the session are running: a gone
+  chat is replaced once; a busy chat was waited for; pass `new_chat: true` or wait and retry.
 - `19` the session's chat was lost: pass `new_chat: true` to start a new chat.
 - `124` overall timeout: partial; read the partial result and continue if needed.
 - `130` interrupted: the call was cancelled; report it.
@@ -172,8 +174,8 @@ new_chat: true
 
 - One call runs one task; it is not an interactive chat. Follow-ups go through the session chat,
   one call at a time.
-- A chat that is still running a task cannot take another one: the tool waits for it to
-  finish, then reports exit 18 and the call needs `new_chat: true`.
+- A chat that is still running a task cannot take another one: the call takes another chat,
+  opens a new one, or waits for a slot. At most 4 chats of one session run at once.
 - Model names are not discoverable; an unknown name fails with the switchable list.
 - A local shell command that needs the network is blocked without approval; web search is not.
 - Gemini is not sandboxed: the linked folder grant is often a parent, and shell access follows
@@ -188,8 +190,8 @@ new_chat: true
   long. Retry the call.
 - **Exit 11, "password lock" or "screen_locked"**: the Mac is locked. Unlock it and retry the
   same call.
-- **Exit 18**: the session's chat is still running or was deleted. Pass `new_chat: true` to
-  start a new chat.
+- **Exit 18**: the session's chat is still running or was deleted, or all 4 chats are busy.
+  Wait for one to finish and retry, or pass `new_chat: true`.
 - **Unknown model name**: the message lists the models the app can switch to; pass one of them
   as `model`.
 - **The skill is not loaded**: force it with `/skill:gemini <task>`.

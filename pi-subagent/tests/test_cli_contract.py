@@ -183,7 +183,8 @@ class CliContractTest(unittest.TestCase):
         self.assertEqual(payload["conv_id"], "conv-9")
         # The session is bound to the conv the task state reported.
         store = json.loads((self.state_dir / "pi_sessions.json").read_text(encoding="utf-8"))
-        self.assertEqual(store["chats"]["session-1"]["conv_id"], "conv-9")
+        chats = store["sessions"]["session-1"]["chats"]
+        self.assertEqual(chats[0]["conv_id"], "conv-9")
 
     def test_run_forwards_paths_and_deliverable_into_the_brief(self):
         self._run_cli(
