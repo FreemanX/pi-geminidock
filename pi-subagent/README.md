@@ -61,6 +61,14 @@ know; an unknown name fails and the switchable list comes back in the message.
 Treat the result as input. Read it, decide what to keep, and do the copy, edit and commit
 yourself: **Gemini writes, the main agent commits.**
 
+## Context cost
+
+The extension is always-on context. Measured in the same session against a clean baseline, the
+`gemini` tool and the `/gemini` command add **228 prompt tokens** (2960 with, 2732 without;
+reproduced on two runs). The skill adds only its frontmatter, because its body is read on
+demand. Total always-on cost is therefore roughly 290-310 tokens, inside the design's 250-380
+estimate.
+
 ## Security caveat
 
 The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent* so

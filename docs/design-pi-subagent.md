@@ -218,6 +218,16 @@ prose advice (§5), and `deliverable` becomes the brief's acceptance section, wh
 No `action`/`status` parameter. The tool blocks with progress (§8.2); a task that outlives
 the turn is a future concern (§13).
 
+**`dir` comes from the tool context, not the schema.** The four parameters are frozen and
+none of them is a directory: the project is `ctx.cwd`, which is also the folder whose link
+confines Gemini's filesystem access. A caller that needs a different project must be running
+there. Adding `dir` later is a schema change, so it is deliberately not there now.
+
+**`/gemini` forwards a user turn.** A command handler has no tool context and no abort
+signal, so `/gemini <task>` sends a user message telling the agent to call the tool. The
+agent writes the brief, and the call keeps the tool's progress and abort behaviour. Calling
+the CLI directly from the handler would duplicate the tool's logic and lose both.
+
 ---
 
 ## 4. Brief template and the parser contract
@@ -498,8 +508,10 @@ long calls prove disruptive (§13).
 | `gemini` role (workflow children only) | 0 in the main session | a child's cost, per call |
 | Core, CLI, brief template | 0 | separate process |
 
-**Total ~250-380 tokens**, measured in Phase 2 and recorded in the README. No
-`promptGuidelines`: the discipline lives in the skill (§10).
+**Measured: the tool and `/gemini` add 228 prompt tokens** (2960 with, 2732 without, two
+runs), so the total with the skill frontmatter is roughly 290-310, inside the 250-380
+estimate. Recorded in the README. No `promptGuidelines`: the discipline lives in the skill
+(§10).
 
 If the measurement is too high, the fallback is `deferred` exposure plus `tool_search`; that
 trades discoverability for context.
