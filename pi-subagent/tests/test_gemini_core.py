@@ -59,10 +59,10 @@ EXIT_13_STDERR = {
     # path is replaced with a placeholder here.
     "empty pool": (
         "Dispatch failed (exit code 13): No idle reusable conversation mounted on "
-        "/Users/example/Projects was found (0 busy). To avoid ConnectedFolderNSMenu "
+        "$HOME/Projects was found (0 busy). To avoid ConnectedFolderNSMenu "
         "popping up and stealing focus, dispatch forbids popup slot-building by "
         "default; first run `gemini-app-run prepare-pool --dir "
-        "/Users/example/Projects` once to pre-create conversation slots, or pass "
+        "$HOME/Projects` once to pre-create conversation slots, or pass "
         "`--allow-folder-menu` explicitly."
     ),
 }
