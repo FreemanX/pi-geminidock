@@ -27,7 +27,7 @@ _Zero proxy · Zero popups · Native Swift `AXUIElement` · pi tool, skill and r
 
 ## What this fork adds
 
-Everything below is on `main`, merged by `b50c1a8`.
+Everything below is on `main`, merged by `e2fe952`.
 
 ### 1. pi integration (`pi-subagent/`)
 
