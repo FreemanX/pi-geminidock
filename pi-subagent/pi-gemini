@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""pi-gemini: CLI over gemini_core.
+
+  pi-gemini run    --dir <project> --task <text> [--deliverable <text>] [--path <p>]...
+                   [--instructions <text>] [--model <name>] [--timeout-min N] [--json]
+  pi-gemini isolate --dir <project> [--tracked] [--json]
+  pi-gemini status [--task-id <id>] [--all] [--json]
+
+`run --json` prints one JSON object: the Outcome fields. The exit code mirrors
+gemini-app-run's for scripting; the JSON is the contract the extension reads.
+
+Design: docs/design-pi-subagent.md section 3.2.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import gemini_core  # noqa: E402  (needs the path above)
+
+
+def _load_task_states() -> list:
+    tasks = gemini_core.task_state_dir()
+    if not tasks.is_dir():
+        return []
+    records = []
+    for path in tasks.glob("*.json"):
+        try:
+            records.append((path.stat().st_mtime, json.loads(path.read_text(encoding="utf-8"))))
+        except (OSError, ValueError):
+            continue
+    records.sort(key=lambda item: item[0], reverse=True)
+    return [record for _mtime, record in records]
+
+
+def cmd_run(args) -> int:
+    spec = gemini_core.TaskSpec(
+        task=args.task,
+        project_dir=Path(args.dir),
+        deliverable=args.deliverable,
+        paths=list(args.paths),
+        instructions=args.instructions,
+        model=args.model,
+    )
+    try:
+        outcome = gemini_core.run(spec, timeout_min=args.timeout_min)
+    except ValueError as exc:
+        print(f"pi-gemini: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(outcome.to_dict(), ensure_ascii=False))
+    else:
+        print(outcome.message)
+        if outcome.result_path is not None:
+            print(f"result: {outcome.result_path}")
+    return outcome.exit_code
+
+
+def cmd_isolate(args) -> int:
+    result = gemini_core.ensure_isolation(Path(args.dir), tracked=args.tracked)
+    if args.json:
+        print(json.dumps(result.to_dict(), ensure_ascii=False))
+        return 0
+    if result.repo is None:
+        state = "skipped (not a git repository)"
+    elif result.ignored_before:
+        state = "already ignored"
+    elif result.changed:
+        state = "added"
+    else:
+        state = "unchanged"
+    print(f"{result.dir}: {state} ({result.method})")
+    return 0
+
+
+def cmd_status(args) -> int:
+    records = _load_task_states()
+    if args.task_id:
+        records = [r for r in records if str(r.get("task_id") or "") == args.task_id]
+    if not args.all:
+        records = records[:5]
+    if args.json:
+        print(json.dumps(records, ensure_ascii=False))
+        return 0
+    if not records:
+        print("No task records.")
+        return 0
+    for record in records:
+        print(
+            f"[{record.get('task_id')}] status={record.get('status')} "
+            f"dir={record.get('dir')} result={record.get('result_path')}"
+        )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="pi-gemini", description="Delegate one brief to the local Gemini.app agent.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run_p = sub.add_parser("run", help="dispatch one brief to Gemini.app")
+    run_p.add_argument("--dir", required=True, help="the linked project folder")
+    run_p.add_argument("--task", required=True, help="the goal: a brief, not a one-line query")
+    run_p.add_argument("--deliverable", default="", help="what the finished work must contain, and how it is judged")
+    run_p.add_argument("--path", action="append", default=[], dest="paths", help="a path Gemini may read; repeatable")
+    run_p.add_argument("--instructions", default="", help="extra constraints appended to the brief")
+    run_p.add_argument("--model", default=None, help="default, or a Gemini model name")
+    run_p.add_argument("--timeout-min", type=int, default=15, help="minutes to wait for DONE (default 15)")
+    run_p.add_argument("--json", action="store_true", help="print the Outcome JSON object")
+    run_p.set_defaults(func=cmd_run)
+
+    iso_p = sub.add_parser("isolate", help="make .gemini-task/ un-committable")
+    iso_p.add_argument("--dir", required=True, help="the project folder")
+    iso_p.add_argument("--tracked", action="store_true", help="append to .gitignore instead of .git/info/exclude")
+    iso_p.add_argument("--json", action="store_true", help="print the IsolationResult JSON object")
+    iso_p.set_defaults(func=cmd_isolate)
+
+    st_p = sub.add_parser("status", help="show gemini-app-run task records")
+    st_p.add_argument("--task-id", default=None, help="only this task id")
+    st_p.add_argument("--all", action="store_true", help="all records, not only the five most recent")
+    st_p.add_argument("--json", action="store_true", help="print the records as JSON")
+    st_p.set_defaults(func=cmd_status)
+
+    return parser
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
