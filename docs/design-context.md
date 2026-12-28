@@ -185,8 +185,11 @@ unavailable, `12` session/task-mode error, `13` folder not linked **or** no free
 `16` conversation stopped without `DONE`, `17` waiting for human confirmation timed out,
 `124` overall timeout, `130` interrupted.
 
-`read-model --json` returns `available_models`, so model names must be **discovered at
-runtime, not hardcoded**. Only `Neon` / `Hydrogen` appear in docs as examples.
+`read-model --json` emits only `model_tier` and `model_readable`
+(`ax_helper.swift:4793-4816`), **not** `available_models` - that field exists on `JSONResult`
+(`:110`) but is populated only by a dispatch that attempts a model switch (`:3576`, `:4147`).
+So model names are **not discoverable at runtime**: pass a name you already know, or omit
+`--model` to use the app default. Only `Neon` / `Hydrogen` appear in docs as examples.
 
 ### 4.3 The brief ↔ parser contract (critical)
 
