@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# Fake `pi-gemini` for the extension tests. It honours only the frozen `run --json`
+# contract from docs/design-pi-subagent.md section 3.2, and never touches Gemini.app.
+#
+# Behaviour is selected by FAKE_MODE:
+#   done     print a `done` outcome and exit 0
+#   error    print an `error` outcome and exit 12
+#   slow     sleep FAKE_SLEEP seconds, then print a `done` outcome
+#   trap     ignore SIGTERM (parent and child) and stay alive until SIGKILL
+#
+# FAKE_ARGV_LOG records the argv so a test can assert the extension's command line.
+
+set -u
+
+if [[ -n "${FAKE_ARGV_LOG:-}" ]]; then
+	printf '%s\n' "$*" > "$FAKE_ARGV_LOG"
+fi
+
+mode="${FAKE_MODE:-done}"
+
+case "$mode" in
+done)
+	cat <<JSON
+{"status":"done","task_id":"t-1","conv_id":"c-1","result_path":"${FAKE_RESULT_PATH:-/tmp/result.md}","result":"Status: ok\n## Result\nAll good.","exit_code":0,"message":"task finished","retryable":false}
+JSON
+	exit 0
+	;;
+error)
+	cat <<JSON
+{"status":"error","task_id":"","conv_id":"","result_path":null,"result":"","exit_code":12,"message":"session error","retryable":true}
+JSON
+	exit 12
+	;;
+slow)
+	sleep "${FAKE_SLEEP:-4}"
+	cat <<JSON
+{"status":"done","task_id":"t-2","conv_id":"c-2","result_path":null,"result":"","exit_code":0,"message":"slow done","retryable":false}
+JSON
+	exit 0
+	;;
+garbage)
+	echo "not json at all" >&2
+	exit 3
+	;;
+trap)
+	trap 'printf "term-parent\n" >> "${FAKE_SIG_LOG:-/dev/null}"' TERM
+	(
+		trap 'printf "term-child\n" >> "${FAKE_SIG_LOG:-/dev/null}"' TERM
+		while true; do sleep 1; done
+	) &
+	child=$!
+	printf '%s\n' "$$" > "${FAKE_PID_FILE}.parent"
+	printf '%s\n' "$child" > "${FAKE_PID_FILE}.child"
+	while true; do sleep 1; done
+	;;
+*)
+	echo "fake pi-gemini: unknown FAKE_MODE $mode" >&2
+	exit 2
+	;;
+esac

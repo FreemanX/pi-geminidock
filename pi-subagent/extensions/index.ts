@@ -1,0 +1,359 @@
+/**
+ * GeminiDock extension for pi: the `gemini` tool and the `/gemini` command.
+ *
+ * The tool spawns the `pi-gemini` CLI, which prints one JSON `Outcome` on stdout
+ * (design section 3.2). The extension maps that outcome to the model-facing tool
+ * result and streams elapsed-time progress through `onUpdate`, so a multi-minute
+ * dispatch does not look hung (design section 8.2). On abort it terminates the
+ * CLI's process group, so a cancelled turn leaves no dispatch running.
+ *
+ * The discipline that tells the agent when to reach for this tool lives in the
+ * `gemini` skill, not in `promptGuidelines` (design section 10). The description
+ * below carries only the purpose clause and the arguments.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+/** The CLI installed by `install.sh`; resolved through `PATH` so tests can shadow it. */
+const CLI_BIN = "pi-gemini";
+/** How often elapsed-time progress is streamed while the CLI runs. */
+const PROGRESS_INTERVAL_MS = 3000;
+/** Grace between SIGTERM and SIGKILL when aborting the CLI's process group. */
+const KILL_GRACE_MS = 2000;
+
+/** The `Outcome` fields the CLI's `run --json` prints (design section 3.1). */
+interface Outcome {
+	status: "done" | "partial" | "blocked" | "running" | "error";
+	task_id?: string;
+	conv_id?: string;
+	result_path?: string | null;
+	result?: string;
+	exit_code?: number;
+	message?: string;
+	retryable?: boolean;
+	isolation?: unknown;
+}
+
+/** Details kept on the tool result; the same shape is used for partial updates. */
+interface GeminiDetails {
+	status: string;
+	phase?: "dispatching" | "running" | "finished";
+	elapsedMs?: number;
+	taskId?: string;
+	convId?: string;
+	resultPath?: string;
+	exitCode?: number;
+	retryable?: boolean;
+}
+
+interface GeminiParams {
+	task: string;
+	deliverable?: string;
+	paths?: string[];
+	model?: string;
+}
+
+interface CliResult {
+	code: number | null;
+	stdout: string;
+	stderr: string;
+	aborted: boolean;
+	spawnError?: Error;
+}
+
+/**
+ * Kill functions for CLI process groups that are still alive. Registered while a
+ * child runs and invoked on `session_shutdown`, so quitting pi cannot orphan a
+ * dispatch that outlived the turn.
+ */
+const activeKillHandlers = new Set<(signal: NodeJS.Signals) => void>();
+
+const geminiParameters = Type.Object({
+	task: Type.String({
+		description: "The goal. A brief, not a one-line query: Gemini is an agent that plans and reads files.",
+	}),
+	deliverable: Type.Optional(
+		Type.String({ description: "What the finished work must contain, and how it will be judged." }),
+	),
+	paths: Type.Optional(
+		Type.Array(Type.String(), { description: "Paths Gemini may read. Everything else is out of bounds." }),
+	),
+	model: Type.Optional(Type.String({ description: "default, or a Gemini model name." })),
+});
+
+const geminiTool = defineTool({
+	name: "gemini",
+	label: "Gemini",
+	description:
+		"Delegate a reading-intensive or generative task (research, writing, brainstorming, log or " +
+		"stack-trace analysis, read-only code review, cleaning unstructured data) to the local Gemini " +
+		"agent and return its result. Gemini has no terminal and no network, can read only files under " +
+		"the linked folder, and is slow: a call can take minutes. Pass a brief in `task`.",
+	exposure: "direct",
+	parameters: geminiParameters,
+	async execute(_toolCallId, params, signal, onUpdate, ctx) {
+		return runGemini(params, signal, onUpdate, ctx.cwd);
+	},
+});
+
+export default function geminiExtension(pi: ExtensionAPI) {
+	pi.registerTool(geminiTool);
+
+	pi.registerCommand("gemini", {
+		description: "Delegate a task to the local Gemini agent through the gemini tool",
+		handler: async (args, ctx) => {
+			const task = args.trim();
+			if (!task) {
+				ctx.ui.notify("Usage: /gemini <task>", "error");
+				return;
+			}
+			// Run the request as a normal turn so the tool's progress and abort
+			// handling apply; the agent writes the brief and calls the tool.
+			pi.sendUserMessage(`Use the gemini tool to delegate this task to the local Gemini agent:\n\n${task}`);
+		},
+	});
+
+	pi.on("session_shutdown", () => {
+		for (const kill of activeKillHandlers) kill("SIGKILL");
+		activeKillHandlers.clear();
+	});
+}
+
+/**
+ * Spawn the CLI, map its outcome, and return the model-facing result.
+ *
+ * `cwd` is the project directory handed to the CLI as `--dir`; it is also the
+ * folder whose link confines Gemini's filesystem access.
+ */
+async function runGemini(
+	params: GeminiParams,
+	signal: AbortSignal | undefined,
+	onUpdate: AgentToolUpdateCallback<GeminiDetails> | undefined,
+	cwd: string,
+): Promise<AgentToolResult<GeminiDetails>> {
+	const startedAt = Date.now();
+	const emit = (text: string, details: GeminiDetails) => {
+		onUpdate?.({ content: [{ type: "text", text }], details });
+	};
+
+	emit("gemini: dispatching", { status: "running", phase: "dispatching", elapsedMs: 0 });
+
+	const progress = setInterval(() => {
+		const elapsedMs = Date.now() - startedAt;
+		emit(`gemini: running (${formatDuration(elapsedMs)})`, {
+			status: "running",
+			phase: "running",
+			elapsedMs,
+		});
+	}, PROGRESS_INTERVAL_MS);
+
+	let cli: CliResult;
+	try {
+		cli = await spawnCli(buildArgs(params, cwd), cwd, signal);
+	} finally {
+		clearInterval(progress);
+	}
+
+	const elapsedMs = Date.now() - startedAt;
+
+	if (cli.aborted) {
+		return {
+			content: [{ type: "text", text: "gemini: cancelled" }],
+			details: { status: "cancelled", elapsedMs },
+			isError: true,
+		};
+	}
+
+	if (cli.spawnError) {
+		return {
+			content: [
+				{ type: "text", text: `gemini: error\nFailed to run ${CLI_BIN}: ${cli.spawnError.message}` },
+			],
+			details: { status: "error", elapsedMs },
+			isError: true,
+		};
+	}
+
+	const outcome = parseOutcome(cli.stdout);
+	if (!outcome) {
+		const detail = cli.stderr.trim();
+		const suffix = detail ? `\n${detail}` : "";
+		return {
+			content: [
+				{
+					type: "text",
+					text: `gemini: error\nNo JSON outcome from ${CLI_BIN} (exit ${cli.code ?? "?"}).${suffix}`,
+				},
+			],
+			details: { status: "error", exitCode: cli.code ?? undefined, elapsedMs },
+			isError: true,
+		};
+	}
+
+	return {
+		content: [{ type: "text", text: outcomeText(outcome) }],
+		details: {
+			status: outcome.status,
+			phase: "finished",
+			elapsedMs,
+			taskId: outcome.task_id,
+			convId: outcome.conv_id,
+			resultPath: outcome.result_path ?? undefined,
+			exitCode: outcome.exit_code,
+			retryable: outcome.retryable,
+		},
+		isError: outcome.status === "error",
+	};
+}
+
+/** Build the `pi-gemini run` argument vector from the tool parameters. */
+function buildArgs(params: GeminiParams, cwd: string): string[] {
+	const args = ["run", "--dir", cwd, "--task", params.task];
+	if (params.deliverable) args.push("--deliverable", params.deliverable);
+	for (const path of params.paths ?? []) args.push("--path", path);
+	if (params.model && params.model !== "default") args.push("--model", params.model);
+	args.push("--json");
+	return args;
+}
+
+/**
+ * Run the CLI in its own process group and resolve when it closes.
+ *
+ * The group (`detached: true`, then `kill(-pid)`) is what makes abort reliable:
+ * the CLI's own children die with it. A CLI that traps SIGTERM gets SIGKILL
+ * after a short grace period, so abort never returns with a process still up.
+ */
+function spawnCli(args: string[], cwd: string, signal: AbortSignal | undefined): Promise<CliResult> {
+	return new Promise((resolve) => {
+		let settled = false;
+		let exited = false;
+		let killTimer: ReturnType<typeof setTimeout> | undefined;
+		let stdout = "";
+		let stderr = "";
+		let aborted = false;
+
+		let child: ChildProcess;
+		try {
+			child = spawn(CLI_BIN, args, {
+				cwd,
+				shell: false,
+				detached: true,
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+		} catch (error) {
+			resolve({ code: null, stdout, stderr, aborted, spawnError: toError(error) });
+			return;
+		}
+
+		const killGroup = (sig: NodeJS.Signals) => {
+			if (child.pid === undefined) return;
+			try {
+				process.kill(-child.pid, sig);
+			} catch {
+				try {
+					child.kill(sig);
+				} catch {
+					// Already gone; nothing left to kill.
+				}
+			}
+		};
+
+		const finish = (result: CliResult) => {
+			if (settled) return;
+			settled = true;
+			if (killTimer) clearTimeout(killTimer);
+			signal?.removeEventListener("abort", abortProcess);
+			activeKillHandlers.delete(killGroup);
+			resolve(result);
+		};
+
+		const abortProcess = () => {
+			if (settled || exited) return;
+			aborted = true;
+			killGroup("SIGTERM");
+			killTimer = setTimeout(() => {
+				if (!settled && !exited) killGroup("SIGKILL");
+			}, KILL_GRACE_MS);
+		};
+
+		activeKillHandlers.add(killGroup);
+
+		child.stdout?.on("data", (data: Buffer) => {
+			stdout += data.toString();
+		});
+		child.stderr?.on("data", (data: Buffer) => {
+			stderr += data.toString();
+		});
+		child.on("exit", () => {
+			exited = true;
+		});
+		child.on("close", (code) => finish({ code, stdout, stderr, aborted }));
+		child.on("error", (error) => finish({ code: null, stdout, stderr, aborted, spawnError: toError(error) }));
+
+		if (signal) {
+			if (signal.aborted) abortProcess();
+			else signal.addEventListener("abort", abortProcess, { once: true });
+		}
+	});
+}
+
+/** Parse the single `Outcome` JSON object the CLI prints, tolerating a trailing line. */
+function parseOutcome(stdout: string): Outcome | undefined {
+	const text = stdout.trim();
+	if (!text) return undefined;
+
+	const whole = tryParseOutcome(text);
+	if (whole) return whole;
+
+	const lines = text.split(/\r?\n/);
+	for (let index = lines.length - 1; index >= 0; index--) {
+		const line = lines[index].trim();
+		if (!line) continue;
+		const parsed = tryParseOutcome(line);
+		if (parsed) return parsed;
+	}
+	return undefined;
+}
+
+function tryParseOutcome(text: string): Outcome | undefined {
+	try {
+		const value = JSON.parse(text) as unknown;
+		if (value && typeof value === "object" && typeof (value as Outcome).status === "string") {
+			return value as Outcome;
+		}
+	} catch {
+		// Not JSON; the caller falls back to the next line.
+	}
+	return undefined;
+}
+
+/** Render the outcome as the model-facing tool text. */
+function outcomeText(outcome: Outcome): string {
+	const header = `gemini: ${outcome.status}${typeof outcome.exit_code === "number" ? ` (exit ${outcome.exit_code})` : ""}`;
+	const lines: string[] = [header];
+	if (outcome.message) lines.push(outcome.message);
+
+	const ids: string[] = [];
+	if (outcome.task_id) ids.push(`task ${outcome.task_id}`);
+	if (outcome.conv_id) ids.push(`conv ${outcome.conv_id}`);
+	if (ids.length > 0) lines.push(ids.join(", "));
+
+	if (outcome.result_path) lines.push(`result: ${outcome.result_path}`);
+	if (outcome.retryable) lines.push("retryable: yes");
+	if (outcome.result) lines.push("", outcome.result);
+	return lines.join("\n");
+}
+
+function formatDuration(ms: number): string {
+	const totalSeconds = Math.round(ms / 1000);
+	if (totalSeconds < 60) return `${totalSeconds}s`;
+	const minutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	return `${minutes}m${String(seconds).padStart(2, "0")}s`;
+}
+
+function toError(value: unknown): Error {
+	return value instanceof Error ? value : new Error(String(value));
+}

@@ -1,0 +1,9 @@
+{
+  "name": "gemini-dock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "pi extension: the gemini tool and /gemini command for the local Gemini.app agent",
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
