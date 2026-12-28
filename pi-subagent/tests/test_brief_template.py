@@ -1,8 +1,9 @@
 """The brief template satisfies the real gemini-app-run hand-back check.
 
-The gate is loaded by path from the installed gemini-app-run (the pattern of
+The gate is loaded by path from this repository's gemini-app-run (the pattern of
 test_gemini_app_run.py:4635), so the template cannot drift from the parser that
-actually judges result.md.
+actually judges result.md. A checkout without that file falls back to the
+installed copy.
 
 Run: python3 -B -m unittest discover -s tests -t tests -v
 """
@@ -19,9 +20,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import gemini_core as core  # noqa: E402
 
+# Prefer the copy in this repository so the template is judged by the parser that
+# ships with it; fall back to the installed copy for a checkout that lacks it.
 # Deliberately not GEMINI_APP_RUN_BIN: the fake-CLI tests use that variable.
-QUALITY_GATE_BIN = os.environ.get("PI_GEMINI_QUALITY_GATE_BIN", "").strip() or os.path.expanduser(
-    "~/.local/share/geminidock/gemini-app-run"
+_REPO_BIN = Path(__file__).resolve().parent.parent.parent / "gemini-app-run"
+QUALITY_GATE_BIN = (
+    os.environ.get("PI_GEMINI_QUALITY_GATE_BIN", "").strip()
+    or (str(_REPO_BIN) if _REPO_BIN.is_file() else "")
+    or os.path.expanduser("~/.local/share/geminidock/gemini-app-run")
 )
 
 RESULT_WITH_NUMBER = (
