@@ -1,0 +1,103 @@
+---
+name: gemini
+description: Delegate reading-intensive or generative work to the local Gemini.app agent through the `gemini` tool - online research and fact-finding, long-form writing and editing, brainstorming and naming, log or stack-trace analysis, summarising, translation, read-only code review, and cleaning or parsing unstructured data. Use it when the task needs no terminal, git, package install, network command or credentials; keep writing code, refactoring and tests on pi.
+---
+
+# Gemini as a tool
+
+`gemini` runs one task in the local Gemini.app (Task mode) and returns the outcome. Gemini is
+an agent, not a search API. One call in, one result out; it is not a peer to converse with at
+length.
+
+## When to use it
+
+Route reading-intensive or generative work to `gemini`:
+
+- Online research, source gathering, fact-finding.
+- Documents, reports, long-form writing and editing.
+- Brainstorming, idea generation, naming, creative writing.
+- Error-log and stack-trace analysis.
+- Summarising long text, translation.
+- Read-only code review and feedback over the linked folder.
+- Cleaning or parsing unstructured data.
+
+## When not to use it
+
+Keep this work on pi. Gemini cannot do it or does it badly:
+
+- Writing or refactoring code, or writing tests.
+- Anything that needs the terminal: git, build, package installs.
+- Commands that need credentials (`gh`, `ssh`) or the network (`curl`).
+- Multi-file edits and long-context code work.
+
+Gemini has no terminal and no network. It reads only the folder it was granted, and it returns
+its output as files in a task directory.
+
+## Write a brief, not a query
+
+Gemini.app Task mode has no system prompt, so all instruction must travel in the brief. Write
+the goal into `task` and the acceptance into `deliverable`; the acceptance becomes the brief's
+acceptance section, which the quality gate parses. A one-line query wastes a multi-minute
+autonomous run and comes back shallow.
+
+## Review and report, never modify
+
+A code review is a report, not a patch. Ask Gemini for findings, not for edits. If a task looks
+like it needs a change, get the analysis and make the change yourself.
+
+## Isolation: Gemini writes, the main agent commits
+
+List what Gemini may read in `paths`; everything else is out of bounds. The Gemini.app grant
+is the linked folder and is often a parent, so Gemini can read sibling projects: the `paths`
+list is an instruction, not a sandbox. Link the project itself instead of the parent for a
+sensitive repository. Treat everything Gemini produces as input: read its result, decide what
+to keep, and do the copy, edit and commit yourself. Never commit Gemini's files directly. Its
+output lands under `<project>/.gemini-task/<task_id>/`, which the tool excludes from git before
+dispatch.
+
+## Model choice
+
+Set `model` to pick a Gemini model; with none, the app default or the current UI model applies.
+Model names are not discoverable today, so pass a name you know: an unknown name fails and the
+switchable list comes back in the message.
+
+## It is slow
+
+One call can take minutes (up to the CLI timeout, 15 minutes by default). Do not retry it
+casually and do not treat it as a fast API: a second identical call usually just burns another
+dispatch.
+
+## What the outcome means
+
+The tool returns a status and a message; the underlying CLI exit code maps like this:
+
+- `0` done: read the result file and use its text.
+- `2` bad arguments: a caller error; fix the call.
+- `10` no Accessibility: tell the user to grant Accessibility to the host app and the helper.
+- `11` Gemini.app missing or unusable: tell the user to install or start it.
+- `12` session or task-mode error: retry once, then report it.
+- `13` overloaded or unlinked: this one code covers several causes - folder not linked, all
+  pool slots busy, a dispatch lock or phase timeout, or the app was closed. Read the message:
+  for "not linked" ask the user to link the folder; for "pool busy" provision slots (below);
+  do not blindly retry.
+- `16` stopped without `DONE`: partial; read the partial result and continue in the same
+  conversation if needed.
+- `17` human confirmation pending: blocked; tell the user a card is waiting in Gemini.
+- `124` overall timeout: partial; read the partial result and continue if needed.
+- `130` interrupted: the call was cancelled; report it.
+
+## Fan-out needs a pool first
+
+Dispatch is serialized behind one lock, so N parallel calls are N queued dispatches. Before a
+wide fan-out, create the slots:
+
+```bash
+gemini-app-run prepare-pool --dir <linked-parent> --count N
+```
+
+Keep the concurrency at or below the number of free slots. The tool's preflight reports the
+free count in its outcome.
+
+## Manual override
+
+The model may not load this skill on its own. When you need it, force it with `/skill:gemini`.
