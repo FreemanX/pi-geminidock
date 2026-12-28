@@ -31,36 +31,45 @@ outcome to the main agent. It is not a peer that the main agent converses with a
 
 ## 2. Capability profile (the routing rule)
 
-This is the single source of truth. The tool description, the prompt guidelines, and any
-skill must all derive from it, so it must be stated once and reused.
+This is the single source of truth. The tool description, the skill and any role must all
+derive from it, so it is stated once and reused.
 
-**Route to Gemini** (reading-intensive or generative, no terminal needed):
+**Route to Gemini.** It is a full agent on the Mac, not a text API. Tested items are marked;
+the rest are its own account, unverified here.
 
-- Online research, source gathering, fact-finding
-- Documents, reports, long-form writing, editing
-- Brainstorming, idea generation, naming, creative writing
-- Error-log / stack-trace analysis
-- Summarising long text, translation
-- **Code review and feedback — read-only over the linked folder**
-- **Cleaning / parsing unstructured data**
+- **Research and reading** - live web search, source gathering, comparisons, long documents,
+  summarising, translation. *Verified: `google:search` returned a result unattended.*
+- **Writing** - reports, documents, long-form drafting and editing, brainstorming, naming.
+- **Data and documents** - spreadsheets, logs, PDFs, databases, audio, video; charts; PDF
+  (including form filling and LaTeX), Word, Excel, PowerPoint, CSV, Markdown.
+- **Interactive output** - standalone HTML/React apps, dashboards, calculators, reports.
+- **Media** - image generation and editing (*verified: real PNGs, sizes matching its report*),
+  music composition, speech synthesis.
+- **Google Workspace** - Gmail, Chat, Calendar, Tasks, Keep, Drive, Docs, Sheets, Slides,
+  Photos, Contacts, NotebookLM, Maps. *Claimed; not tested, as it would touch live accounts.*
+- **This Mac** - shell commands and Python (*verified: real `uname`/`sw_vers` output from an
+  unattended slot*), and macOS UI control. *UI control claimed, not tested.*
+- **Code review** over the linked folder, read-only.
+- **Scheduled and recurring background tasks**, memory, custom skills. *Claimed.*
 
-**Keep on pi** (Gemini is bad at these and often cannot do them at all):
+**Keep on pi** - not because Gemini cannot, but because the work belongs with the session:
 
-- Writing or refactoring code, tests
-- Anything needing the terminal: git, build, package installs
-- Commands needing credentials (`gh`, `ssh`) or network commands (`curl`)
-- Multi-file edits and long-context code work
+- Changes to the repository under work: the code, tests and commits stay on pi, so they stay
+  reviewable and the git history stays clean.
+- Work needing this conversation's context, or an answer needed immediately.
 
-**Hard limits that must be encoded in the design:**
+**Reach limits that are real:**
 
-- No terminal commands, no network commands.
-- Filesystem access is confined to the folder Gemini has been granted (see §4).
-- Output arrives as files in a task directory (see §5).
-- Gemini.app Task mode has **no system prompt**; all instruction must travel in the brief.
+- A local shell command that needs the network is blocked without **interactive** approval, and
+  a background slot has no one to approve it; unattended network work goes through Google's
+  search, which needs no approval.
+- Filesystem access is the linked folder, usually a **parent** (see §4).
+- Task mode has **no system prompt**; all instruction travels in the brief.
+- **It can run shell commands as the user.** Delegating to Gemini is delegating to a shell with
+  those permissions; the folder grant is a scope hint, not a sandbox.
 
-The qualifier that governs both "code review" and "parsing data": *anything
-reading-intensive, provided Gemini's cwd allows it.* The boundary to state explicitly is
-**review and report, never modify** — a code review is a report, not a patch.
+The boundary to state explicitly is **review and report, never modify** the repository - a code
+review is a report, not a patch.
 
 ## 3. Verified facts: the pi side
 
