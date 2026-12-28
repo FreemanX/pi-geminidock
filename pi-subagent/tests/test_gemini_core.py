@@ -55,7 +55,8 @@ EXIT_13_STDERR = {
         "signal 15 received before dispatch started; exit 13 so the caller can retry "
         "or fall back (task 20250101-000000)"
     ),
-    # Captured verbatim from a real dispatch on 2026-12-28 (ax_helper.swift:1822).
+    # Captured from a real dispatch on 2026-12-28 (ax_helper.swift:1822); the mount
+    # path is replaced with a placeholder here.
     "empty pool": (
         "Dispatch failed (exit code 13): No idle reusable conversation mounted on "
         "/Users/example/Projects was found (0 busy). To avoid ConnectedFolderNSMenu "

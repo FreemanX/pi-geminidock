@@ -410,7 +410,7 @@ Gemini's files are inputs. The main agent reads them and does the copy/edit/comm
 The Gemini.app grant is the **linked folder**, and the setup guidance is to link a *parent*
 so all children work, so Gemini can read sibling projects. Confirmed on this machine:
 `resolve-mount --dir <a project under ~/Projects>` returns `folder_mode: "parent"` with
-`mount_dir: /Users/example/Projects`, so a task in one project can read every sibling.
+`mount_dir` set to that parent directory, so a task in one project can read every sibling.
 
 **It is worse than reading.** Gemini runs shell commands as the logged-in user — verified: an
 unattended background slot returned real `uname` and `sw_vers` output — and can drive macOS apps
