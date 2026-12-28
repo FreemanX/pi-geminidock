@@ -53,6 +53,10 @@ and return the outcome. A workflow child gets the tool through the `gemini` role
 const review = await agent("Review the auth module for correctness.", { role: "gemini" });
 ```
 
+The tool takes five parameters: `task` (the goal, a brief), `deliverable` (the acceptance),
+`paths` (what Gemini may read), `model` (`default` or a Gemini model name) and `new_chat`
+(start a fresh chat instead of continuing this session's).
+
 Give Gemini a brief, not a one-line query: it is an autonomous agent and plans its own steps.
 
 It can also leave files beside its result. Ask for a named artifact in the brief - an image, a
@@ -82,6 +86,11 @@ Right after a task writes `DONE`, its chat can still be finishing the turn for a
 two. A lone follow-up waits for that (10 s polls, up to three minutes) instead of losing the
 context; a parallel call moves to another chat. A chat that is gone is forgotten and replaced
 by a new chat.
+
+**Focus.** Opening a new chat goes through Gemini.app's folder menu, so the app briefly takes
+focus (the helper snapshots the desktop, restores the previous app and its focused element
+right after the menu closes). Continuing an existing chat runs in the background and does not
+take focus.
 
 The store lives in `<state-dir>/pi_sessions.json` (`GEMINI_APP_RUN_STATE_DIR`, default
 `/tmp/gemini-app-run-state`): `{"sessions": {session_id: {"chats": [{conv_id, updated,
@@ -159,3 +168,13 @@ your own normal chats alone.
 
 The model may not load the skill on its own. Force it with `/skill:gemini <task>`; `/gemini
 <task>` already does this.
+
+## Tests
+
+```bash
+cd pi-subagent && PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest discover -s tests -t tests
+node pi-subagent/tests/test_extension_harness.mjs
+```
+
+No test touches Gemini.app: the CLI is shadowed by a fake. The harness also checks that the
+skill names every tool parameter and no other argument.

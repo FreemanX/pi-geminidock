@@ -10,7 +10,7 @@
 **A fork of [GeminiDock](https://github.com/hejingzhouai/geminidock) that makes the local macOS
 Gemini.app a `gemini` tool for the [pi](https://github.com/earendil-works/pi) coding agent.**
 
-_Zero proxy · Zero popups · Native Swift `AXUIElement` · pi tool, skill and role · MIT_
+_Zero proxy · Zero-popup reuse pool · Native Swift `AXUIElement` · pi tool, skill and role · MIT_
 
 </div>
 
@@ -27,24 +27,31 @@ _Zero proxy · Zero popups · Native Swift `AXUIElement` · pi tool, skill and r
 
 ## What this fork adds
 
-Everything below is on `main`, merged by `e2fe952`.
+Everything below is on `main`.
 
 ### 1. pi integration (`pi-subagent/`)
 
 pi can now delegate work to Gemini through a tool, the same way it calls `bash` or `read`:
 
-- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) that spawns the `pi-gemini`
-  CLI, maps its JSON outcome to the model-facing result, streams progress while Gemini runs,
-  and kills the CLI's process group on abort.
-- **`/gemini <task>`** — a slash command for handing a task over by hand.
+- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with five parameters (`task`,
+  `deliverable`, `paths`, `model`, `new_chat`). It spawns the `pi-gemini` CLI, maps its JSON
+  outcome to the model-facing result, streams progress while Gemini runs, and kills the CLI's
+  process group on abort.
+- **`/gemini <task>`** — a slash command for handing a task over by hand. It expands
+  `/skill:gemini` into the turn, so the skill body is in context before the agent writes the
+  brief.
 - **The `gemini` skill** — carries the routing discipline: when to delegate, when to keep the
-  work on pi, the review-not-modify boundary, exit codes and limits. Its body is read on demand,
-  so it costs only its frontmatter.
+  work on pi, the session-chat rules, the review-not-modify boundary, exit codes and limits. Its
+  body is read on demand, so it costs only its frontmatter.
 - **The `gemini` role** — gives a `workflow_bg` child the tool, so a workflow step can delegate
   to Gemini with no harness change.
 - **`pi-gemini`** — the CLI wrapper (`run` / `isolate` / `status`) over `gemini_core.py`.
-- **`gemini_core.py`** — brief assembly, dispatch, exit-code mapping, model selection and the
-  atomic `.gemini-task/` isolation hook.
+- **`gemini_core.py`** — brief assembly, dispatch, exit-code mapping, model selection, the
+  atomic `.gemini-task/` isolation hook, and the session-chat store.
+- **Session chats** — each pi session owns its own Gemini chats and runs up to **4 at once**.
+  The first call opens a chat and the outcome names it; later calls continue the most recent
+  free chat so context carries over; parallel calls fan out across chats with no extra argument.
+  Chats are never reused across pi sessions; `new_chat: true` opens a fresh one.
 
 Design and interfaces: [docs/design-pi-subagent.md](./docs/design-pi-subagent.md). Install and
 usage: [pi-subagent/README.md](./pi-subagent/README.md).
@@ -63,6 +70,12 @@ Each fix has a regression test.
 
 Chinese prompts and messages in the source are translated to English. Prompts and parsers
 accept both languages, while UI labels and the hand-back markers stay as data.
+
+### 4. Code quality
+
+The fork's code and the upstream Python files were refactored for complexity (no behavior
+change): `measure_slop` on the repository went from erosion 0.605 / cognitive complexity 0.725
+with 22 functions over cyclomatic complexity 10, to erosion 0.000 / 0.157 with none.
 
 ---
 
@@ -104,13 +117,14 @@ progress; a cancelled turn kills the CLI's process group.
    cd pi-geminidock
    bash install.sh --add-path
    ```
-   Then grant Accessibility to `gemini-ax-helper` and your host app, link a parent folder in
-   Gemini.app (`Settings → Tasks → Connected Folders`), and pre-create slots:
+   Then grant Accessibility to `gemini-ax-helper` and your host app, and link a parent folder in
+   Gemini.app (`Settings → Tasks → Connected Folders`). The pi tool opens its own chat per
+   session and needs no pool slot; the `gemini-app-run` CLI and the MCP server still dispatch
+   through the reuse pool, and a linked parent with no free slot cannot dispatch without one
+   (exit 13):
    ```bash
-   gemini-app-run prepare-pool --dir <linked-parent> --count 2
+   gemini-app-run prepare-pool --dir <linked-parent> --count 2   # only for the CLI/MCP path
    ```
-   A linked parent with no free slot cannot dispatch at all (exit 13), so do this before the
-   first call.
 
 2. Install the pi side (details in [pi-subagent/README.md](./pi-subagent/README.md)):
    ```bash
@@ -139,8 +153,16 @@ It can read files under the linked folder, run shell commands and Python on this
 images, charts, documents and HTML reports, use Google Workspace, and more — the skill carries
 the routing rule and the limits.
 
+Each pi session keeps its own Gemini chats (up to 4 running at once): the first call opens one
+and names it in the outcome, later calls continue it so context carries over, and parallel
+calls spread across chats. Pass `new_chat: true` to start a fresh chat for an unrelated task.
+
+Opening a new chat goes through Gemini.app's folder menu, so the app briefly takes focus
+(under a second, then the previous app is restored). Continuing an existing chat runs in the
+background and does not take focus.
+
 The result is text plus any file Gemini produced (its path is named in the result). Files land
-under `.gemini-task/`, which is git-excluded; copy an artifact out if you want to keep it.
+under `.gemini-task/`, which is git-excluded; read them straight from that path.
 
 ---
 

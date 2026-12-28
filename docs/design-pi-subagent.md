@@ -182,7 +182,7 @@ class TaskSpec:
     paths: list[str] = ()         # allowed paths; stated in the brief as the allowlist
     instructions: str = ""        # role body / extra constraints
     model: str | None = None
-    session_id: str = ""          # the pi session; one Gemini chat is kept per session (§3.4)
+    session_id: str = ""          # the pi session; its chats are kept per session (§3.4)
     new_chat: bool = False        # open a fresh chat instead of continuing the session's
 
 @dataclass
