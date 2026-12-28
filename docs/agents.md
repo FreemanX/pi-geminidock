@@ -1,6 +1,6 @@
 # 宿主 Agent 接入指南（Antigravity / Codex / Claude Code / Cursor）
 
-[← 返回中文 README](../README.md) | [English README](../README.en.md)
+[← README](../README.md)
 
 项目内置了一键幂等接入脚本 [scripts/setup-agent.sh](../scripts/setup-agent.sh)，可自动完成 **零依赖 stdio MCP Server**（`dispatch` / `followup` / `status`）、**`gemini-app` Skill** 与 **规则片段** 的配置。
 

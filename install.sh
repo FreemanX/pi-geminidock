@@ -124,8 +124,6 @@ FILES_TO_COPY=(
   "install.sh"
   "uninstall.sh"
   "README.md"
-  "README.en.md"
-  "README.txt"
   "MAIN-USE.md"
   "AGENTS-snippet.md"
   "LICENSE"

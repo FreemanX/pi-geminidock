@@ -1,6 +1,6 @@
 # macOS 安装与兼容性说明
 
-[← 返回中文 README](../README.md) | [English README](../README.en.md)
+[← README](../README.md)
 
 本文覆盖 macOS 上的常见环境差异与排坑点：Apple Silicon（`arm64`）与 macOS 15+ 系统要求、系统自带 Python 3.9 与 Homebrew Python、Gatekeeper 下载隔离、各宿主应用的辅助功能（TCC）授权、已连接文件夹、防休眠与干净卸载。
 

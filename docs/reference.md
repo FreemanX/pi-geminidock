@@ -1,6 +1,6 @@
 # 技术参考手册（CLI / 退出码 / MCP / 零弹窗架构）
 
-[← 返回中文 README](../README.md) | [English README](../README.en.md)
+[← README](../README.md)
 
 ---
 
