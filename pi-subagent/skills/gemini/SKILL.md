@@ -101,8 +101,9 @@ like it needs a change, get the analysis and make the change yourself.
 
 ### Isolation: Gemini writes, the main agent commits
 
-List what Gemini may read in `paths`; everything else is out of bounds. Treat that list as an
-instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
+List what Gemini may read in `paths`; everything else is out of bounds. Phrase `paths` as a
+short list of project-relative folders or files, not shell globs; list only what the task
+needs. Treat that list as an instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
 grant is the linked folder, which is often a parent**, so it can reach well beyond the project.
 Link the project itself instead of the parent for a sensitive repository. Treat everything
 Gemini produces as input: read its result, decide what to keep, and do the copy, edit and commit
@@ -168,6 +169,15 @@ Start a new chat for an unrelated task in the same session:
 ```
 task: Summarise the release notes into five bullets.
 new_chat: true
+```
+
+Limit the readable paths and pick the model:
+
+```
+task: Review the notes in docs/ and say which claims are out of date.
+deliverable: A markdown list of outdated claims with file and line references.
+paths: ["docs"]
+model: Neon
 ```
 
 ## Limitations
