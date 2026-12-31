@@ -638,7 +638,7 @@ FILE_RULE_READ_ONLY = (
 )
 FILE_RULE_EDITS = (
     "You may change files in the project: make only the changes the task needs, keep "
-    "them minimal, and do not commit or push."
+    "them minimal, and do not push."
 )
 
 

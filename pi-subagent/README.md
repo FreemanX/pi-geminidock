@@ -129,9 +129,11 @@ app just because it has been open for a long time. Slow-app recovery stays on. S
 ## Context cost
 
 The extension is always-on context. Measured in the same session against a clean baseline (at
-five parameters), the `gemini` tool and the `/gemini` command added **321 prompt tokens** (3053
-with, 2732 without). The skill adds only its frontmatter, because its body is read on demand.
-Total always-on cost is therefore roughly 360-380 tokens, inside the design's 250-380 estimate.
+five parameters, before `chat`, `edits`, and `background` were added), the `gemini` tool and
+the `/gemini` command added **321 prompt tokens** (3053 with, 2732 without). The skill adds
+only its frontmatter, because its body is read on demand. With eight parameters, total
+always-on cost is estimated at roughly **290-440 tokens** (`~240-360` for the tool schema plus
+`~50-80` for the skill frontmatter).
 
 ## Security caveat
 

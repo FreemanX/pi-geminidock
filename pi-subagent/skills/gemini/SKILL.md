@@ -75,7 +75,8 @@ colleague - no fixed preamble, tool explanation, or restated ground rules.
 
 By default every delegation is read-only: a code review is a report, not a patch, and Gemini
 leaves project files alone. Pass `edits: true` only for scoped coding tasks where Gemini should
-modify project files. Keep changes minimal, review the diff yourself, and commit on pi.
+modify project files; keep changes minimal, review the diff yourself, and never let Gemini push
+(it may commit on a working branch when asked).
 
 ### Files it produces
 
@@ -109,15 +110,15 @@ pi turn, not the 15-minute CLI timeout.
 - **Do not edit, test, or commit in the same working tree** while a `background: true` run
   with `edits: true` is active.
 
-### Isolation: Gemini writes, the main agent commits
+### Isolation: Gemini writes, the main agent reviews
 
 List readable project-relative files or folders in `paths` (not shell globs). Treat `paths` as
 an instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
 grant is the linked folder (often a parent)**, so link the project itself for a sensitive repo.
-Review every result (and diff from `edits: true`), decide what to keep, and commit yourself;
-never let Gemini commit or push. Task output lands under `<project>/.gemini-task/<task_id>/`,
-git-excluded before dispatch. Ask the user before handing Gemini destructive or irreversible
-actions (deleting files, sending messages, spending money).
+Review every result (and diff from `edits: true`) and decide what to keep; with `edits: true`
+Gemini may commit on the branch, and it never pushes. Task output lands under
+`<project>/.gemini-task/<task_id>/`, git-excluded before dispatch. Ask the user before handing
+Gemini destructive or irreversible actions (deleting files, sending messages, spending money).
 
 ### Model choice
 

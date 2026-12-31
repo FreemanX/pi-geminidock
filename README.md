@@ -42,7 +42,7 @@ pi can now delegate work to Gemini through a tool, the same way it calls `bash` 
   `/skill:gemini` into the turn, so the skill body is in context before the agent writes the
   brief.
 - **The `gemini` skill** — carries the routing discipline: when to delegate, when to keep the
-  work on pi, the session-chat rules, the review-not-modify boundary, exit codes and limits. Its
+  work on pi, the session-chat rules, the read-only-by-default boundary, exit codes and limits. Its
   body is read on demand, so it costs only its frontmatter.
 - **The `gemini` role** — gives a `workflow_bg` child the tool, so a workflow step can delegate
   to Gemini with no harness change.

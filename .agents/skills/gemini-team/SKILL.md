@@ -173,7 +173,7 @@ Ask the tester to verify against the specification only:
 
 ```
 gemini(task: "Write end-to-end tests for the chats subcommand from these requirements only:
-... Run them with: python3 -m unittest discover -s pi-subagent/tests -t tests",
+... Run them with: python3 -m unittest discover -s pi-subagent/tests -t pi-subagent/tests",
        deliverable: "Each requirement passed or failed with evidence.",
        new_chat: true)
 ```
