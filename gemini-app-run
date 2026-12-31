@@ -3230,8 +3230,10 @@ def cmd_run(args) -> int:
                         if needs_attention_since is None:
                             needs_attention_since = now
                             state["needs_attention_since"] = checked_iso
+                            card = str(chk_data.get("pending_card") or "")
+                            card_note = f" (card: {card})" if card else ""
                             eprint(
-                                f"[gemini-app-run] Warning: task {task_id} conversation {active_conv_id} is at needs-attention (waiting for confirmation);"
+                                f"[gemini-app-run] Warning: task {task_id} conversation {active_conv_id} is at needs-attention (waiting for confirmation){card_note};"
                                 f"no .alive heartbeat is written; if not done within {fmt_duration(needs_attention_fail_sec)} it is handed back as a failure."
                             )
                         done_now, _ = check_result_done(result_path)

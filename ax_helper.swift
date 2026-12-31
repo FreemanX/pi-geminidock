@@ -90,6 +90,8 @@ struct JSONResult: Codable {
     var conv_found: Bool?
     var in_progress: Bool?
     var needs_attention: Bool?
+    var sidebar_needs_attention: Bool?
+    var pending_card: String?
     var sidebar_busy: Bool?
     var has_stop_button: Bool?
     var sidebar_desc: String?
@@ -3682,6 +3684,25 @@ func isSheetDismissButton(id: String, title: String, desc: String) -> Bool {
     return d == "取消" || d == "Cancel"
 }
 
+/// The title of an enabled Allow / 允许 button in the conversation body: a confirmation card is waiting.
+/// Scans only the conversation pane, never the whole window, so an unrelated dialog cannot match.
+func pendingConfirmationTitle(_ window: AXUIElement) -> String? {
+    guard let root = findContentContainer(window) else { return nil }
+    var buttons: [AXUIElement] = []
+    axFindAll(root, maxDepth: 16, pred: { el in
+        guard axString(el, kAXRoleAttribute) == "AXButton",
+              axBool(el, kAXEnabledAttribute) == true else { return false }
+        return isAllowConfirmationButton(
+            id: axString(el, kAXIdentifierAttribute),
+            title: axString(el, kAXTitleAttribute),
+            desc: axString(el, kAXDescriptionAttribute)
+        )
+    }, out: &buttons)
+    guard let button = buttons.first else { return nil }
+    let title = axString(button, kAXTitleAttribute)
+    return title.isEmpty ? axString(button, kAXDescriptionAttribute) : title
+}
+
 func allowToolConfirmation(_ window: AXUIElement) -> String? {
     // Basis: same depth as the conv-status conversation-body AX scan. Press only in the immediate container that has the title and button.
     let promptDepth = 18
@@ -3827,10 +3848,14 @@ if cmd == "conv-status" {
             ]
         ))
     }
-    let needsAttention = isSidebarItemNeedsAttention(item.desc)
+    let sidebarNeedsAttention = isSidebarItemNeedsAttention(item.desc)
     let sidebarBusy = isSidebarItemBusy(item.desc)
     let sel = isElementOrRowSelected(item.element)
     let isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
+    // A confirmation card in the body (run a command, control the computer, ...) is
+    // needs-attention even when the sidebar label does not say so.
+    let pendingCard = isSelected ? getMainWindow(axApp).flatMap { pendingConfirmationTitle($0) } : nil
+    let needsAttention = sidebarNeedsAttention || pendingCard != nil
     var toolAllowed: String?
     if needsAttention && allowTool {
         if !isSelected { axPress(item.element) }
@@ -3863,6 +3888,8 @@ if cmd == "conv-status" {
         conv_found: true,
         in_progress: inProgress,
         needs_attention: needsAttention,
+        sidebar_needs_attention: sidebarNeedsAttention,
+        pending_card: pendingCard,
         sidebar_busy: sidebarBusy,
         has_stop_button: hasStop,
         sidebar_desc: item.desc,

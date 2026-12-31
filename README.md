@@ -161,6 +161,10 @@ Opening a new chat goes through Gemini.app's folder menu, so the app briefly tak
 (under a second, then the previous app is restored). Continuing an existing chat runs in the
 background and does not take focus.
 
+When Gemini asks for confirmation (a command run, computer use), the running call says so in
+its progress line; answer the card in Gemini.app and the task continues. If the card is still
+open after five minutes the call stops and reports `blocked` (exit 17).
+
 The result is text plus any file Gemini produced (its path is named in the result). Files land
 under `.gemini-task/`, which is git-excluded; read them straight from that path.
 

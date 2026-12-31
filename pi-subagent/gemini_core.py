@@ -149,8 +149,9 @@ EXIT_CODES = {
     17: (
         "blocked",
         True,
-        "a confirmation card is waiting in Gemini.app; answer it, then continue "
-        "with --conv-id.",
+        "Gemini.app is waiting for your confirmation: a card is open in the app (a command "
+        "run, computer use, ...). Answer it there, then call gemini again; the session "
+        "chat continues.",
     ),
     18: (
         "error",

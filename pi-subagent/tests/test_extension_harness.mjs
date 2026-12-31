@@ -229,6 +229,11 @@ async function scenarioProgress() {
 		"elapsed time advances",
 		updates.some((u) => typeof u.details?.elapsedMs === "number" && u.details.elapsedMs > 0),
 	);
+	check(
+		"a CLI stderr progress line reaches onUpdate",
+		updates.some((u) => (u.content?.[0]?.text ?? "").includes("needs attention")),
+		updates.map((u) => u.content?.[0]?.text ?? "").join(" | "),
+	);
 }
 
 function processAlive(pid) {

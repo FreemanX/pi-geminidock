@@ -104,6 +104,14 @@ body is in context before the agent writes the brief. Without the command, the t
 description and the skill frontmatter are what make the agent reach for the skill; if it
 does not, `/skill:gemini <task>` forces it.
 
+## Confirmation cards
+
+Gemini sometimes asks for confirmation before a command run or a computer-use action. While a
+card is open, the running call's progress line in pi says so (`waiting for confirmation`);
+answer the card in Gemini.app and the task continues. If it is still open after five minutes
+the call stops and returns `blocked` (exit 17) with a message saying so. A tool-run card ("Do
+you want to run ...?") is pressed automatically; other cards wait for the user.
+
 ## Context cost
 
 The extension is always-on context. Measured in the same session against a clean baseline, the

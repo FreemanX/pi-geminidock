@@ -141,7 +141,8 @@ The tool returns a status and a message; the underlying CLI exit code maps like 
   or the app was closed. Read the message; do not blindly retry.
 - `16` stopped without `DONE`: partial; read the partial result and continue in the same
   conversation if needed.
-- `17` human confirmation pending: blocked; tell the user a card is waiting in Gemini.
+- `17` human confirmation pending: blocked; a card is waiting in Gemini.app. Tell the user to
+  answer it there, then call gemini again - the session chat continues.
 - `18` the session's chat is busy or gone, or all 4 chats of the session are running: a gone
   chat is replaced once; a busy chat was waited for; pass `new_chat: true` or wait and retry.
 - `19` the session's chat was lost: pass `new_chat: true` to start a new chat.
@@ -202,6 +203,9 @@ model: Neon
   same call.
 - **Exit 18**: the session's chat is still running or was deleted, or all 4 chats are busy.
   Wait for one to finish and retry, or pass `new_chat: true`.
+- **Gemini is waiting for a confirmation card** (a command run, computer use): the running
+  call says so in its progress line. Ask the user to click Allow in Gemini.app; the call
+  continues once they do, and stops with exit 17 if they do not.
 - **Unknown model name**: the message lists the models the app can switch to; pass one of them
   as `model`.
 - **The skill is not loaded**: force it with `/skill:gemini <task>`.

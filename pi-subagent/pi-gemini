@@ -39,6 +39,11 @@ def _load_task_states() -> list:
     return [record for _mtime, record in records]
 
 
+def _emit_progress(line: str) -> None:
+    """gemini-app-run's progress lines go to stderr so the caller can stream them."""
+    print(line, file=sys.stderr, flush=True)
+
+
 def cmd_run(args) -> int:
     spec = gemini_core.TaskSpec(
         task=args.task,
@@ -51,7 +56,7 @@ def cmd_run(args) -> int:
         new_chat=args.new_chat,
     )
     try:
-        outcome = gemini_core.run(spec, timeout_min=args.timeout_min)
+        outcome = gemini_core.run(spec, timeout_min=args.timeout_min, on_progress=_emit_progress)
     except ValueError as exc:
         print(f"pi-gemini: {exc}", file=sys.stderr)
         return 2

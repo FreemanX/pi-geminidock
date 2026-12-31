@@ -155,18 +155,21 @@ async function runGemini(
 
 	emit("gemini: dispatching", { status: "running", phase: "dispatching", elapsedMs: 0 });
 
+	// The last progress line from gemini-app-run, kept in the periodic update so a
+	// warning (a confirmation card waiting in the app) stays visible.
+	let note = "";
 	const progress = setInterval(() => {
 		const elapsedMs = Date.now() - startedAt;
-		emit(`gemini: running (${formatDuration(elapsedMs)})`, {
-			status: "running",
-			phase: "running",
-			elapsedMs,
-		});
+		emit(progressText(elapsedMs, note), { status: "running", phase: "running", elapsedMs });
 	}, PROGRESS_INTERVAL_MS);
 
 	let cli: CliResult;
 	try {
-		cli = await spawnCli(buildArgs(params, cwd, sessionId), cwd, signal);
+		cli = await spawnCli(buildArgs(params, cwd, sessionId), cwd, signal, (line) => {
+			note = line.replace(/^\[gemini-app-run\]\s*/, "");
+			const elapsedMs = Date.now() - startedAt;
+			emit(progressText(elapsedMs, note), { status: "running", phase: "running", elapsedMs });
+		});
 	} finally {
 		clearInterval(progress);
 	}
@@ -256,13 +259,19 @@ function killProcessGroup(child: ChildProcess, sig: NodeJS.Signals): void {
  * the CLI's own children die with it. A CLI that traps SIGTERM gets SIGKILL
  * after a short grace period, so abort never returns with a process still up.
  */
-function spawnCli(args: string[], cwd: string, signal: AbortSignal | undefined): Promise<CliResult> {
+function spawnCli(
+	args: string[],
+	cwd: string,
+	signal: AbortSignal | undefined,
+	onStderrLine?: (line: string) => void,
+): Promise<CliResult> {
 	return new Promise((resolve) => {
 		let settled = false;
 		let exited = false;
 		let killTimer: ReturnType<typeof setTimeout> | undefined;
 		let stdout = "";
 		let stderr = "";
+		let stderrPending = "";
 		let aborted = false;
 
 		let child: ChildProcess;
@@ -304,7 +313,16 @@ function spawnCli(args: string[], cwd: string, signal: AbortSignal | undefined):
 			stdout += data.toString();
 		});
 		child.stderr?.on("data", (data: Buffer) => {
-			stderr += data.toString();
+			const text = data.toString();
+			stderr += text;
+			if (!onStderrLine) return;
+			stderrPending += text;
+			const lines = stderrPending.split(/\r?\n/);
+			stderrPending = lines.pop() ?? "";
+			for (const line of lines) {
+				const trimmed = line.trim();
+				if (trimmed) onStderrLine(trimmed);
+			}
 		});
 		child.on("exit", () => {
 			exited = true;
@@ -374,6 +392,11 @@ function outcomeText(outcome: Outcome): string {
 	if (outcome.retryable) lines.push("retryable: yes");
 	if (outcome.result) lines.push("", outcome.result);
 	return lines.join("\n");
+}
+
+function progressText(elapsedMs: number, note: string): string {
+	const base = `gemini: running (${formatDuration(elapsedMs)})`;
+	return note ? `${base} - ${note}` : base;
 }
 
 function formatDuration(ms: number): string {

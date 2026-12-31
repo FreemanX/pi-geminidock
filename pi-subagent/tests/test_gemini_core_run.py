@@ -185,6 +185,15 @@ class RunTest(unittest.TestCase):
         self.assertIn("pool_all_busy", outcome.message)
         self.assertEqual(outcome.task_id, FAKE_TASK_ID)
 
+    def test_run_reports_exit_17_as_blocked_on_a_confirmation_card(self):
+        os.environ["FAKE_GEMINI_EXIT"] = "17"
+        os.environ["FAKE_GEMINI_STDERR"] = "Error (exit code 17): the Gemini App conversation is waiting for confirmation"
+        outcome = core.run(self._spec(), timeout_min=15)
+        self.assertEqual(outcome.status, "blocked")
+        self.assertEqual(outcome.exit_code, 17)
+        self.assertTrue(outcome.retryable)
+        self.assertIn("confirmation", outcome.message)
+
     def test_run_raises_for_a_missing_task(self):
         with self.assertRaises(ValueError):
             core.run(self._spec(task="   "), timeout_min=15)

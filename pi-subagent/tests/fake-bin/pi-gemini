@@ -33,6 +33,7 @@ JSON
 	exit 12
 	;;
 slow)
+	printf '[gemini-app-run] Warning: needs attention (waiting for confirmation)\n' >&2
 	sleep "${FAKE_SLEEP:-4}"
 	cat <<JSON
 {"status":"done","task_id":"t-2","conv_id":"c-2","result_path":null,"result":"","exit_code":0,"message":"slow done","retryable":false}
