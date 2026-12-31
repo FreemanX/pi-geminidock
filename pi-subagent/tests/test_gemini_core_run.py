@@ -185,6 +185,13 @@ class RunTest(unittest.TestCase):
         self.assertIn("pool_all_busy", outcome.message)
         self.assertEqual(outcome.task_id, FAKE_TASK_ID)
 
+    def test_dispatch_env_does_not_restart_the_app_on_uptime(self):
+        self.assertEqual(
+            core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"], core.NO_PROACTIVE_RESTART_UPTIME_SECS
+        )
+        os.environ["GEMINI_APP_MAX_UPTIME_SECS"] = "3600"
+        self.assertEqual(core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"], "3600")
+
     def test_run_reports_exit_17_as_blocked_on_a_confirmation_card(self):
         os.environ["FAKE_GEMINI_EXIT"] = "17"
         os.environ["FAKE_GEMINI_STDERR"] = "Error (exit code 17): the Gemini App conversation is waiting for confirmation"

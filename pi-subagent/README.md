@@ -112,6 +112,14 @@ answer the card in Gemini.app and the task continues. If it is still open after 
 the call stops and returns `blocked` (exit 17) with a message saying so. A tool-run card ("Do
 you want to run ...?") is pressed automatically; other cards wait for the user.
 
+## Gemini.app restarts
+
+`gemini-app-run` restarts Gemini.app when it is measurably slow, and - by default - when its
+uptime passes 20 hours with no busy conversation. The pi tool turns the uptime rule off
+(`GEMINI_APP_MAX_UPTIME_SECS` is set high for its dispatches), so a pi call never quits the
+app just because it has been open for a long time. Slow-app recovery stays on. Set
+`GEMINI_APP_MAX_UPTIME_SECS` yourself to override.
+
 ## Context cost
 
 The extension is always-on context. Measured in the same session against a clean baseline, the

@@ -833,6 +833,20 @@ def _stream_new_lines(handle, seen: int, on_progress) -> int:
     return seen + len(complete.encode("utf-8")) + 1
 
 
+# gemini-app-run restarts Gemini.app when its uptime passes this limit and no
+# conversation is busy. The pi tool must not quit the user's app because it has
+# been open a long time; slow-app recovery stays on. An explicit environment
+# value wins.
+NO_PROACTIVE_RESTART_UPTIME_SECS = str(10 * 365 * 24 * 3600)
+
+
+def _dispatch_env() -> dict:
+    """The environment for gemini-app-run: no proactive uptime restart."""
+    env = dict(os.environ)
+    env.setdefault("GEMINI_APP_MAX_UPTIME_SECS", NO_PROACTIVE_RESTART_UPTIME_SECS)
+    return env
+
+
 def _dispatch(cmd: list, on_progress) -> tuple:
     """Run gemini-app-run, streaming its stderr lines to on_progress.
 
@@ -848,6 +862,7 @@ def _dispatch(cmd: list, on_progress) -> tuple:
                 stdout=out_file,
                 stderr=err_file,
                 start_new_session=True,
+                env=_dispatch_env(),
             )
         except OSError as exc:
             return 127, "", str(exc)
