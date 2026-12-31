@@ -3,7 +3,7 @@
 
   pi-gemini run    --dir <project> --task <text> [--deliverable <text>] [--path <p>]...
                    [--instructions <text>] [--model <name>] [--timeout-min N]
-                   [--session-id <id>] [--new-chat] [--json]
+                   [--session-id <id>] [--new-chat] [--chat <id>] [--edits] [--json]
   pi-gemini isolate --dir <project> [--tracked] [--json]
   pi-gemini status [--task-id <id>] [--all] [--json]
 

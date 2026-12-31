@@ -33,8 +33,8 @@ Everything below is on `main`.
 
 pi can now delegate work to Gemini through a tool, the same way it calls `bash` or `read`:
 
-- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with five parameters (`task`,
-  `deliverable`, `paths`, `model`, `new_chat`). It spawns the `pi-gemini` CLI, maps its JSON
+- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with seven parameters (`task`,
+  `deliverable`, `paths`, `model`, `new_chat`, `chat`, `edits`). It spawns the `pi-gemini` CLI, maps its JSON
   outcome to the model-facing result, streams progress while Gemini runs, and kills the CLI's
   process group on abort.
 - **`/gemini <task>`** — a slash command for handing a task over by hand. It expands
@@ -51,7 +51,7 @@ pi can now delegate work to Gemini through a tool, the same way it calls `bash` 
 - **Session chats** — each pi session owns its own Gemini chats and runs up to **4 at once**.
   The first call opens a chat and the outcome names it; later calls continue the most recent
   free chat so context carries over; parallel calls fan out across chats with no extra argument.
-  Chats are never reused across pi sessions; `new_chat: true` opens a fresh one.
+  Chats are never reused across pi sessions; `chat` continues a specific chat and `new_chat: true` opens a fresh one.
 
 Design and interfaces: [docs/design-pi-subagent.md](./docs/design-pi-subagent.md). Install and
 usage: [pi-subagent/README.md](./pi-subagent/README.md).
@@ -155,7 +155,7 @@ the routing rule and the limits.
 
 Each pi session keeps its own Gemini chats (up to 4 running at once): the first call opens one
 and names it in the outcome, later calls continue it so context carries over, and parallel
-calls spread across chats. Pass `new_chat: true` to start a fresh chat for an unrelated task.
+calls spread across chats. Pass `chat` to continue a specific chat or `new_chat: true` to start a fresh chat for an unrelated task. Project files are read-only by default; pass `edits: true` to allow scoped project edits.
 
 Opening a new chat goes through Gemini.app's folder menu, so the app briefly takes focus
 (under a second, then the previous app is restored). Continuing an existing chat runs in the

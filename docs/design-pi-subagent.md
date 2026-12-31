@@ -184,6 +184,8 @@ class TaskSpec:
     model: str | None = None
     session_id: str = ""          # the pi session; its chats are kept per session (§3.4)
     new_chat: bool = False        # open a fresh chat instead of continuing the session's
+    chat: str = ""                # continue this specific chat id of the session
+    edits: bool = False           # allow scoped edits in project_dir (read-only by default)
 
 @dataclass
 class Outcome:
@@ -212,7 +214,7 @@ unchanged, so a caller that ignores the flag is unaffected.
 ```
 pi-gemini run    --dir <project> --task <text> [--deliverable <text>] [--path <p>]...
                  [--instructions <text>] [--model <name>] [--timeout-min N]
-                 [--session-id <id>] [--new-chat] [--json]
+                 [--session-id <id>] [--new-chat] [--chat <id>] [--edits] [--json]
 pi-gemini isolate --dir <project> [--tracked] [--json]
 pi-gemini status [--task-id <id>] [--all] [--json]
 ```
@@ -230,6 +232,8 @@ parameters: Type.Object({
   paths:       Type.Optional(Type.Array(Type.String(), { description: "Paths Gemini may read. Everything else is out of bounds." })),
   model:       Type.Optional(Type.String({ description: "default, or a Gemini model name." })),
   new_chat:    Type.Optional(Type.Boolean({ description: "Start a new Gemini chat for a new task instead of continuing this session's chat." })),
+  chat:        Type.Optional(Type.String({ description: "Continue this chat id (one of this session's chats) instead of the most recent free one." })),
+  edits:       Type.Optional(Type.Boolean({ description: "Let Gemini change files in the project. Default: it leaves them alone." })),
 })
 ```
 

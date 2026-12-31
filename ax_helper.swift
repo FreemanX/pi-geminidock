@@ -3560,7 +3560,7 @@ if cmd == "dispatch" {
             restore_steps: r.steps,
             restore_sec: r.elapsedSec,
             step_timings_ms: [
-                "new_chat_ms": round((tMenuDone - tMenu0) * 10000.0) / 10.0,
+                "snapshot_ms": round((tStart0 - tMenu0) * 10000.0) / 10.0,
                 "start_task_ms": round((tStartDone - tStart0) * 10000.0) / 10.0,
                 "folder_menu_ms": round((tMenuDone - tStartDone) * 10000.0) / 10.0,
                 "restore_ms": round((tRestored - tMenuDone) * 10000.0) / 10.0,
@@ -3699,12 +3699,15 @@ func isSheetDismissButton(id: String, title: String, desc: String) -> Bool {
     return d == "取消" || d == "Cancel"
 }
 
-/// The title of an enabled Allow / 允许 button in the conversation body: a confirmation card is waiting.
+// Shared AX scan depth for confirmation cards in the conversation body.
+let kContentConfirmationDepth = 18
+
+/// The title of an enabled Allow (English or Chinese) button in the conversation body: a confirmation card is waiting.
 /// Scans only the conversation pane, never the whole window, so an unrelated dialog cannot match.
 func pendingConfirmationTitle(_ window: AXUIElement) -> String? {
     guard let root = findContentContainer(window) else { return nil }
     var buttons: [AXUIElement] = []
-    axFindAll(root, maxDepth: 16, pred: { el in
+    axFindAll(root, maxDepth: kContentConfirmationDepth, pred: { el in
         guard axString(el, kAXRoleAttribute) == "AXButton",
               axBool(el, kAXEnabledAttribute) == true else { return false }
         return isAllowConfirmationButton(
@@ -3719,8 +3722,8 @@ func pendingConfirmationTitle(_ window: AXUIElement) -> String? {
 }
 
 func allowToolConfirmation(_ window: AXUIElement) -> String? {
-    // Basis: same depth as the conv-status conversation-body AX scan. Press only in the immediate container that has the title and button.
-    let promptDepth = 18
+    // Basis: same depth as pendingConfirmationTitle. Press only in the immediate container that has the title and button.
+    let promptDepth = kContentConfirmationDepth
     let isPrompt: (AXUIElement) -> Bool = { el in
         let role = axString(el, kAXRoleAttribute)
         if role != "AXStaticText" && role != "AXHeading" { return false }
@@ -3863,14 +3866,16 @@ if cmd == "conv-status" {
             ]
         ))
     }
-    let sidebarNeedsAttention = isSidebarItemNeedsAttention(item.desc)
-    let sidebarBusy = isSidebarItemBusy(item.desc)
+    var sidebarDesc = item.desc
+    var sidebarNeedsAttention = isSidebarItemNeedsAttention(sidebarDesc)
+    var sidebarBusy = isSidebarItemBusy(sidebarDesc)
     let sel = isElementOrRowSelected(item.element)
-    let isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
+    var isSelected = sel.btnSelected || sel.btnValueSelected || sel.parentRowSelected
     // A confirmation card in the body (run a command, control the computer, ...) is
-    // needs-attention even when the sidebar label does not say so.
-    let pendingCard = isSelected ? getMainWindow(axApp).flatMap { pendingConfirmationTitle($0) } : nil
-    let needsAttention = sidebarNeedsAttention || pendingCard != nil
+    // needs-attention even when the sidebar label does not say so. Only inspect the
+    // currently selected conversation so polling never switches away from concurrent chats.
+    var pendingCard = isSelected ? getMainWindow(axApp).flatMap { pendingConfirmationTitle($0) } : nil
+    var needsAttention = sidebarNeedsAttention || pendingCard != nil
     var toolAllowed: String?
     if needsAttention && allowTool {
         if !isSelected { axPress(item.element) }
@@ -3881,7 +3886,26 @@ if cmd == "conv-status" {
             return state.btnSelected || state.btnValueSelected || state.parentRowSelected
         }
         if selected, let window = getMainWindow(axApp) {
+            isSelected = true
             toolAllowed = allowToolConfirmation(window)
+            if toolAllowed != nil {
+                _ = waitUntil(timeoutSec: 1.0, intervalMs: 80) {
+                    guard let w = getMainWindow(axApp) else { return true }
+                    return pendingConfirmationTitle(w) == nil
+                }
+                if let w = getMainWindow(axApp) {
+                    pendingCard = pendingConfirmationTitle(w)
+                    if let current = findSidebarConversationById(w, convId: convId) {
+                        sidebarDesc = current.desc
+                        sidebarNeedsAttention = isSidebarItemNeedsAttention(sidebarDesc)
+                        sidebarBusy = isSidebarItemBusy(sidebarDesc)
+                    }
+                } else {
+                    pendingCard = nil
+                }
+                // The card was just dismissed; sidebar label may lag behind the body.
+                needsAttention = (pendingCard != nil)
+            }
         }
     }
     let tStop0 = CFAbsoluteTimeGetCurrent()
@@ -3907,7 +3931,7 @@ if cmd == "conv-status" {
         pending_card: pendingCard,
         sidebar_busy: sidebarBusy,
         has_stop_button: hasStop,
-        sidebar_desc: item.desc,
+        sidebar_desc: sidebarDesc,
         sidebar_scrolled: search.scrolled,
         sidebar_scroll_before: search.scrollBefore,
         sidebar_scroll_after: scrollAfter,

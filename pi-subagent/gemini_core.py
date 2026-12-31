@@ -110,8 +110,9 @@ EXIT_11_LOCK_NEEDLES = (
 CONV_MISSING_NEEDLE = "was not found or is unavailable"
 CONV_BUSY_NEEDLE = "is still running"
 # Raised by this module, not by gemini-app-run: every chat of the session is
-# running and the slot wait expired.
+# running and the slot wait expired, or a named chat stayed busy.
 CONV_SLOT_BUSY_NEEDLE = "all chats of this session are busy"
+CONV_NAMED_BUSY_NEEDLE = "named chat is busy:"
 
 # Documented exit codes other than 0 and 13 (design section 7):
 # code -> (status, retryable, message).
@@ -431,6 +432,30 @@ def _mark_chat_busy(session_id: str, conv_id: str, pid: int) -> bool:
     return False
 
 
+def _try_claim_named_chat(session_id: str, conv_id: str, pid: int) -> str:
+    """Atomically claim a named chat while enforcing SESSION_MAX_CONCURRENT.
+
+    Returns "claimed", "chat_busy", or "cap_reached".
+    """
+    with _session_edit(session_id) as chats:
+        running = [c for c in chats if _pid_alive(c.get("busy_pid"))]
+        for entry in chats:
+            if str(entry.get("conv_id") or "") != conv_id:
+                continue
+            holder = int(entry.get("busy_pid") or 0)
+            if _pid_alive(holder) and holder != int(pid):
+                return "chat_busy"
+            if holder != int(pid) and len(running) >= SESSION_MAX_CONCURRENT:
+                return "cap_reached"
+            entry["busy_pid"] = int(pid)
+            entry["updated"] = int(time.time())
+            return "claimed"
+        if len(running) >= SESSION_MAX_CONCURRENT:
+            return "cap_reached"
+        chats.insert(0, _chat_entry(conv_id, pid))
+        return "claimed"
+
+
 def _clear_chat_busy(session_id: str, conv_id: str, pid: int) -> None:
     """Release the chat and move it to the front: it was used just now."""
     with _session_edit(session_id) as chats:
@@ -709,7 +734,8 @@ def _classify_exit_11(stderr: str) -> Outcome:
 
 def _classify_exit_18(stderr: str, task_dir: Path | None) -> Outcome:
     """Exit 18: a chat is busy or gone, or every slot of the session is busy."""
-    if CONV_SLOT_BUSY_NEEDLE in (stderr or ""):
+    text = stderr or ""
+    if CONV_SLOT_BUSY_NEEDLE in text:
         return Outcome(
             status="error",
             exit_code=18,
@@ -719,6 +745,15 @@ def _classify_exit_18(stderr: str, task_dir: Path | None) -> Outcome:
             ),
             retryable=True,
         )
+    if CONV_NAMED_BUSY_NEEDLE in text:
+        tail = text.split(CONV_NAMED_BUSY_NEEDLE, 1)[1].strip()
+        cid = tail.splitlines()[0].strip() if tail else ""
+        msg = (
+            f"chat {cid} stayed busy; wait for it or pass new_chat: true."
+            if cid
+            else "the named chat stayed busy; wait for it or pass new_chat: true."
+        )
+        return Outcome(status="error", exit_code=18, message=msg, retryable=True)
     status, retryable, message = EXIT_CODES[18]
     return Outcome(status=status, exit_code=18, message=message, retryable=retryable)
 
@@ -833,17 +868,14 @@ def _read_json_object(path: Path) -> dict:
 def _stream_new_lines(handle, seen: int, on_progress) -> int:
     handle.seek(seen)
     chunk = handle.read()
-    if not chunk:
+    if not chunk or b"\n" not in chunk:
         return seen
-    text = chunk.decode("utf-8", "replace")
-    if "\n" not in text:
-        return seen
-    complete, _sep, _partial = text.rpartition("\n")
-    for line in complete.splitlines():
+    complete_bytes, _sep, _partial = chunk.rpartition(b"\n")
+    for line in complete_bytes.decode("utf-8", "replace").splitlines():
         line = line.strip()
         if line:
             on_progress(line)
-    return seen + len(complete.encode("utf-8")) + 1
+    return seen + len(complete_bytes) + 1
 
 
 # gemini-app-run restarts Gemini.app when its uptime passes this limit and no
@@ -856,7 +888,8 @@ NO_PROACTIVE_RESTART_UPTIME_SECS = str(10 * 365 * 24 * 3600)
 def _dispatch_env() -> dict:
     """The environment for gemini-app-run: no proactive uptime restart."""
     env = dict(os.environ)
-    env.setdefault("GEMINI_APP_MAX_UPTIME_SECS", NO_PROACTIVE_RESTART_UPTIME_SECS)
+    if not (env.get("GEMINI_APP_MAX_UPTIME_SECS") or "").strip():
+        env["GEMINI_APP_MAX_UPTIME_SECS"] = NO_PROACTIVE_RESTART_UPTIME_SECS
     return env
 
 
@@ -1009,35 +1042,64 @@ def _step_existing_chat(session_id, target, chats, skip, finish_waits, command, 
     return None, finish_waits
 
 
-def _named_chat_dispatch(session_id: str, target: str, command, on_progress) -> tuple:
-    """Dispatch into the chat the caller named, waiting while it is busy."""
-    if target not in session_chats(session_id):
-        remember_session_chat(session_id, target)
+def _named_chat_dispatch(session_id: str, target: str, command, on_progress, conv_of) -> tuple:
+    """Dispatch into the chat the caller named, respecting the concurrency cap."""
     pid = os.getpid()
-    waits = 0
+    slot_waits = 0
+    finish_waits = 0
     while True:
-        if _mark_chat_busy(session_id, target, pid):
+        state = _try_claim_named_chat(session_id, target, pid)
+        if state == "claimed":
+            gone = False
             try:
                 code, stdout, stderr = _dispatch(command(target, False), on_progress)
+                gone = _chat_gone(code, stderr)
             finally:
-                _clear_chat_busy(session_id, target, pid)
-            if _chat_busy(code, stderr) and waits < SESSION_FINISH_WAIT_RETRIES:
-                waits += 1
-                _progress(
-                    on_progress,
-                    f"chat {target} is still running; waiting ({waits}/{SESSION_FINISH_WAIT_RETRIES})",
-                )
-                _wait(SESSION_WAIT_POLL_SEC)
-                continue
+                if gone:
+                    forget_session_chat(session_id, target)
+                else:
+                    _clear_chat_busy(session_id, target, pid)
+            if gone:
+                while True:
+                    opened = _dispatch_new_chat(session_id, command, on_progress, conv_of)
+                    if opened is not None:
+                        return opened[0], opened[1], opened[2], "new"
+                    if slot_waits >= SESSION_SLOT_WAIT_RETRIES:
+                        return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
+                    slot_waits += 1
+                    _progress(
+                        on_progress,
+                        f"all {SESSION_MAX_CONCURRENT} chats of this session are busy; waiting "
+                        f"({slot_waits}/{SESSION_SLOT_WAIT_RETRIES})",
+                    )
+                    _wait(SESSION_WAIT_POLL_SEC)
+            if _chat_busy(code, stderr):
+                if finish_waits < SESSION_FINISH_WAIT_RETRIES:
+                    finish_waits += 1
+                    _progress(
+                        on_progress,
+                        f"chat {target} is still running; waiting ({finish_waits}/{SESSION_FINISH_WAIT_RETRIES})",
+                    )
+                    _wait(SESSION_WAIT_POLL_SEC)
+                    continue
+                return 18, "", f"{CONV_NAMED_BUSY_NEEDLE} {target}", ""
             return code, stdout, stderr, "reused"
-        # Another live dispatch of this session holds the chat: wait for it.
-        if waits >= SESSION_SLOT_WAIT_RETRIES:
-            return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
-        waits += 1
-        _progress(
-            on_progress,
-            f"chat {target} is busy; waiting ({waits}/{SESSION_SLOT_WAIT_RETRIES})",
-        )
+        if slot_waits >= SESSION_SLOT_WAIT_RETRIES:
+            if state == "cap_reached":
+                return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
+            return 18, "", f"{CONV_NAMED_BUSY_NEEDLE} {target}", ""
+        slot_waits += 1
+        if state == "cap_reached":
+            _progress(
+                on_progress,
+                f"all {SESSION_MAX_CONCURRENT} chats of this session are busy; waiting "
+                f"({slot_waits}/{SESSION_SLOT_WAIT_RETRIES})",
+            )
+        else:
+            _progress(
+                on_progress,
+                f"chat {target} is busy; waiting ({slot_waits}/{SESSION_SLOT_WAIT_RETRIES})",
+            )
         _wait(SESSION_WAIT_POLL_SEC)
 
 
@@ -1050,8 +1112,9 @@ def _session_dispatch(session_id: str, spec: TaskSpec, command, on_progress, con
     chat, or waits for a slot when the cap is reached. `chat` names one chat of
     the session to continue instead. Returns (code, stdout, stderr, chat_action).
     """
-    if spec.chat and not spec.new_chat:
-        return _named_chat_dispatch(session_id, str(spec.chat).strip(), command, on_progress)
+    named_chat = str(spec.chat or "").strip()
+    if named_chat:
+        return _named_chat_dispatch(session_id, named_chat, command, on_progress, conv_of)
     skip: set = set()  # chats this call already found busy
     finish_waits = 0
     slot_waits = 0
@@ -1088,6 +1151,11 @@ def _validate_spec(spec) -> None:
         raise ValueError("TaskSpec.task is required")
     if spec.project_dir is None:
         raise ValueError("TaskSpec.project_dir is required")
+    named_chat = str(spec.chat or "").strip()
+    if named_chat and spec.new_chat:
+        raise ValueError("TaskSpec.chat and TaskSpec.new_chat cannot both be set")
+    if named_chat and not str(spec.session_id or "").strip():
+        raise ValueError("TaskSpec.chat requires TaskSpec.session_id")
 
 
 def _base_command(bin_path: Path, project: Path, brief_path: Path, spec: TaskSpec, timeout_min: int) -> list:

@@ -331,9 +331,10 @@ async function scenarioSkillDrift() {
 	if (!fs.existsSync(skillPath)) return;
 	const skill = fs.readFileSync(skillPath, "utf8");
 
-	// Every schema parameter must be documented by the skill.
+	// Every schema parameter must be documented by the skill in backticks.
 	for (const name of Object.keys(gemini.parameters.properties)) {
-		check(`the skill names the ${name} parameter`, skill.includes(name));
+		const re = new RegExp("`" + name + "(?:[:`\\s])");
+		check(`the skill names the ${name} parameter`, re.test(skill));
 	}
 
 	// The skill must not name an argument the schema lacks. A backticked lowercase
@@ -350,7 +351,7 @@ async function scenarioSkillDrift() {
 		"ssh",
 		"curl",
 	]);
-	const mentioned = [...new Set([...skill.matchAll(/`([a-z][a-z0-9-]*)`/g)].map((match) => match[1]))];
+	const mentioned = [...new Set([...skill.matchAll(/`([a-z][a-z0-9_-]*)`/g)].map((match) => match[1]))];
 	const unknown = mentioned.filter((name) => !known.has(name));
 	check("the skill names no argument outside the schema", unknown.length === 0, unknown.join(","));
 }

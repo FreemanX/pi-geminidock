@@ -1,6 +1,6 @@
 ---
 name: gemini
-description: Use when a task can run unattended in the local Gemini.app agent - research, writing, documents, images, Google Workspace, shell. Do NOT use for this repo's code, tests or commits.
+description: Use when a task can run unattended in the local Gemini.app agent - research, writing, documents, images, Google Workspace, shell, or scoped edits (with edits: true). Do NOT use for quick inline edits or git commits.
 metadata:
   author: FreemanX
   tags: [gemini, delegation, research, writing, images]
@@ -103,10 +103,11 @@ result then names the path, and you read that path like any other file - an imag
 an image you can see. Those files sit under `.gemini-task/<task_id>/`, which is git-excluded.
 Read them straight from the path the result names; do not copy them into the project.
 
-### Review and report, never modify
+### Review and report; edits only with `edits: true`
 
-A code review is a report, not a patch. Ask Gemini for findings, not for edits. If a task looks
-like it needs a change, get the analysis and make the change yourself.
+By default a delegation is read-only: a code review is a report, not a patch, and Gemini leaves
+project files alone. Pass `edits: true` only when you explicitly want Gemini to edit project
+files for a coding task, and still review the diff yourself.
 
 ### Isolation: Gemini writes, the main agent commits
 
@@ -115,9 +116,10 @@ short list of project-relative folders or files, not shell globs; list only what
 needs. Treat that list as an instruction, not a sandbox: **Gemini can run shell commands on this Mac, and the Gemini.app
 grant is the linked folder, which is often a parent**, so it can reach well beyond the project.
 Link the project itself instead of the parent for a sensitive repository. Treat everything
-Gemini produces as input: read its result, decide what to keep, and do the copy, edit and commit
-yourself. Never commit Gemini's files directly. Its output lands under
-`<project>/.gemini-task/<task_id>/`, which the tool excludes from git before dispatch.
+Gemini produces as input: read its result (and any diff when `edits: true` was set), decide
+what to keep, and handle git commits yourself. Never let Gemini commit or push. Its task
+output lands under `<project>/.gemini-task/<task_id>/`, which the tool excludes from git
+before dispatch.
 
 Ask the user before you hand Gemini anything destructive or irreversible: deleting or
 overwriting files, sending mail or messages, or spending money. Gemini works unattended and
