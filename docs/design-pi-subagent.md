@@ -234,17 +234,17 @@ parameters: Type.Object({
   new_chat:    Type.Optional(Type.Boolean({ description: "Start a new Gemini chat for a new task instead of continuing this session's chat." })),
   chat:        Type.Optional(Type.String({ description: "Continue this chat id (one of this session's chats) instead of the most recent free one." })),
   edits:       Type.Optional(Type.Boolean({ description: "Let Gemini change files in the project. Default: it leaves them alone." })),
+  background:  Type.Optional(Type.Boolean({ description: "Return as soon as the task is dispatched and deliver the outcome later as a follow-up message. Default: false (wait for completion)." })),
 })
 ```
 
-**Why these four.** Gemini is an *agent*, not a search API: a one-line `task` wastes a
-multi-minute autonomous run and returns something shallow. The schema pushes the caller
-toward a brief. `paths` also carries the isolation allowlist structurally rather than as
-prose advice (§5), and `deliverable` becomes the brief's acceptance section, which
-`gemini-app-run`'s quality gate actually parses (§4).
-
-No `action`/`status` parameter. The tool blocks with progress (§8.2); a task that outlives
-the turn is a future concern (§13).
+**Why these eight parameters.** Gemini is an *agent*, not a search API: a one-line `task`
+wastes a multi-minute autonomous run and returns something shallow. The schema pushes the
+caller toward a brief. `paths` carries the isolation allowlist structurally (§5),
+`deliverable` becomes the brief's acceptance section parsed by the quality gate (§4),
+`new_chat`/`chat` address per-session chats (§3.4), `edits` opts into scoped project edits,
+and `background` switches from blocking progress streaming to non-blocking follow-up delivery
+(§8.2). There is still no `action`/`status` polling parameter.
 
 **`dir` comes from the tool context, not the schema.** The parameters are frozen and none of
 them is a directory: the project is `ctx.cwd`, which is also the folder whose link
@@ -332,8 +332,7 @@ A few ground rules, so this stays safe:
 
 - Stay inside <project_dir>, and keep to <paths>. If you need something outside
   those, tell me rather than going to read it.
-- Put anything you produce in this task's folder. Leave the project's own files
-  exactly as they are.
+- <file_rule>
 - If a step looks destructive or hard to undo, stop and tell me instead of doing it.
 
 <instructions>
@@ -579,16 +578,19 @@ chats, up to 4 running at once, and queue behind the dispatch lock for the dispa
 
 `execute(toolCallId, params, signal, onUpdate, ctx)` gets a `signal` and `onUpdate` and
 there is **no documented tool timeout** in `settings.md` or `extensions.md` (UNVERIFIED that
-none exists in practice). So:
+none exists in practice). Two modes cover both needs:
 
-- `execute` **blocks**, and streams `onUpdate` progress (phase, elapsed, queue state) so the
-  call does not look hung.
-- It honours `signal`: on abort, terminate the CLI's **process group**, or a cancelled turn
-  leaves a dispatch running.
+- **Blocking (default, `background: false`)**: `execute` blocks and streams `onUpdate`
+  progress (phase, elapsed, queue state) so the call does not look hung. It honours `signal`:
+  on abort, it terminates the CLI's **process group** so a cancelled turn leaves no dispatch
+  running.
+- **Non-blocking (`background: true`)**: `execute` streams `onUpdate` only during the
+  pre-handoff dispatch probe, stops `onUpdate` permanently at handoff, detaches the turn's
+  `signal`, and returns immediately with `status: "running"` (and `taskId`/`convId` once
+  dispatched). When the CLI finishes, the extension delivers the outcome via `pi.sendMessage`
+  (`deliverAs: "followUp"`, `triggerTurn: true`), suppressing delivery on `session_shutdown`
+  or cross-session switches. Workflow children must keep `background: false`.
 - The tool description states the expected duration, or the agent will retry or give up.
-
-A handoff/`status` model (dispatch, return a `task_id`, poll later) is the future option if
-long calls prove disruptive (§13).
 
 ---
 
@@ -596,14 +598,14 @@ long calls prove disruptive (§13).
 
 | Artifact | Always-on | Basis |
 |---|---|---|
-| `gemini` tool schema (`direct`, 5 params) | ~180-300 | short description, scalars + one array |
+| `gemini` tool schema (`direct`, 8 params) | ~240-360 | short description, scalars + one array |
 | `gemini` skill frontmatter | ~50-80 | name + description |
 | Skill body | 0 | read on demand |
 | `gemini` role (workflow children only) | 0 in the main session | a child's cost, per call |
 | Core, CLI, brief template | 0 | separate process |
 
-**Measured: the tool (five parameters now) and `/gemini` add 321 prompt tokens** (3053 with,
-2732 without), so the total with the skill frontmatter is roughly 360-380, inside the 250-380
+**Measured baseline (at 5 parameters): the tool and `/gemini` added 321 prompt tokens** (3053
+with, 2732 without); the schema now has 8 parameters (`chat`, `edits`, `background` added).
 estimate. Recorded in
 the README. No `promptGuidelines`: the discipline lives in the skill (§10).
 
@@ -659,7 +661,7 @@ pi-subagent/
     test_gemini_core_run.py
     test_isolation.py
     test_cli_contract.py
-    test_extension_schema.py     tool schema shape + the skill drift guard
+    test_extension_harness.mjs   extension mapping, background handoff, drift guard, skill frontmatter
     test_e2e_gemini_tool.py      opt-in: GEMINI_SUBAGENT_LIVE=1
 
 ~/.agents/skills/gemini/SKILL.md   the discipline (discovered by main session AND children)
@@ -730,10 +732,12 @@ No file outside `pi-subagent/` in the repository is modified.
    *Cost if wrong:* goal 4 is usable but not self-service until the subcommand exists.
 2. **`direct` vs `deferred` exposure.** *Recommendation:* `direct`, measured in Phase 2.
    *Cost if wrong:* a few hundred always-on tokens; switching is one line.
-3. **Long calls block the turn (§8.2).** *Recommendation:* block with progress; the design's
-   shape follows from there being no documented tool timeout. *Cost if wrong:* a 15-minute
-   call is disruptive; the fallback is a dispatch-plus-`status` handoff, which needs the
-   `action` parameter the schema deliberately omits.
+3. **Long calls blocking vs background (§8.2).** *Recommendation:* block with progress by
+   default (`background: false`) and opt into `background: true` for long tasks that should
+   not hold the turn (outcome delivered via `pi.sendMessage` follow-up). *Cost / limit:* a
+   running `background: true` task has no in-pi cancel tool (stop in Gemini.app or end the pi
+   session), and callers must not edit/test/commit in the working tree during a background
+   `edits: true` run.
 4. **The parent-folder grant is wider than the project (§5.4).** *Recommendation:* the three
    layers, with the per-project link for sensitive repos. *Cost if wrong:* Gemini can read
    sibling projects. This is the most consequential risk in the design and it is

@@ -472,6 +472,9 @@ def _clear_chat_busy(session_id: str, conv_id: str, pid: int) -> None:
         chats[:] = ([used] if used is not None else []) + rest
 
 
+_CONV_ID_PROGRESS_RE = re.compile(r"\bconversation=([^\s,)]+)")
+
+
 def _try_reserve_chat_slot(session_id: str, pid: int) -> bool:
     """Reserve a concurrency slot for a chat being opened, if one is free.
 
@@ -486,13 +489,32 @@ def _try_reserve_chat_slot(session_id: str, pid: int) -> bool:
     return True
 
 
-def _finish_chat_slot(session_id: str, pid: int, conv_id: str) -> None:
+def _bind_reserved_chat_slot(session_id: str, pid: int, conv_id: str) -> None:
+    """Bind a newly dispatched conv_id onto this process's reserved slot."""
+    cid = str(conv_id or "").strip()
+    if not cid:
+        return
+    with _session_edit(session_id) as chats:
+        for entry in chats:
+            if int(entry.get("busy_pid") or 0) == int(pid) and not entry.get("conv_id"):
+                entry["conv_id"] = cid
+                entry["updated"] = int(time.time())
+                return
+
+
+def _finish_chat_slot(session_id: str, pid: int, conv_id: str, bound_conv_id: str = "") -> None:
     """Turn this process's reserved slot into the chat it opened, or drop it."""
     with _session_edit(session_id) as chats:
         rest = [
             c
             for c in chats
-            if not (int(c.get("busy_pid") or 0) == int(pid) and not c.get("conv_id"))
+            if not (
+                int(c.get("busy_pid") or 0) == int(pid)
+                and (
+                    not c.get("conv_id")
+                    or (bound_conv_id and str(c.get("conv_id") or "") == bound_conv_id)
+                )
+            )
         ]
         if conv_id:
             rest = [c for c in rest if str(c.get("conv_id") or "") != conv_id]
@@ -1001,11 +1023,23 @@ def _dispatch_new_chat(session_id: str, command, on_progress, conv_of):
     if not _try_reserve_chat_slot(session_id, pid):
         return None
     opened = ""
+    bound = ""
+
+    def track_progress(line: str) -> None:
+        nonlocal bound
+        if not bound:
+            match = _CONV_ID_PROGRESS_RE.search(line)
+            if match:
+                bound = match.group(1)
+                _bind_reserved_chat_slot(session_id, pid, bound)
+        if on_progress is not None:
+            on_progress(line)
+
     try:
-        code, stdout, stderr = _dispatch(command("", True), on_progress)
-        opened = conv_of(stdout)
+        code, stdout, stderr = _dispatch(command("", True), track_progress)
+        opened = conv_of(stdout) or bound
     finally:
-        _finish_chat_slot(session_id, pid, opened)
+        _finish_chat_slot(session_id, pid, opened, bound)
     return code, stdout, stderr
 
 

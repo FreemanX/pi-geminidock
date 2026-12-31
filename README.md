@@ -33,9 +33,10 @@ Everything below is on `main`.
 
 pi can now delegate work to Gemini through a tool, the same way it calls `bash` or `read`:
 
-- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with seven parameters (`task`,
-  `deliverable`, `paths`, `model`, `new_chat`, `chat`, `edits`). It spawns the `pi-gemini` CLI, maps its JSON
-  outcome to the model-facing result, streams progress while Gemini runs, and kills the CLI's
+- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with eight parameters (`task`,
+  `deliverable`, `paths`, `model`, `new_chat`, `chat`, `edits`, `background`). It spawns the `pi-gemini` CLI, maps its JSON
+  outcome to the model-facing result, streams progress while Gemini runs (or returns right after
+  dispatch with `background: true` and delivers the result as a follow-up), and kills the CLI's
   process group on abort.
 - **`/gemini <task>`** — a slash command for handing a task over by hand. It expands
   `/skill:gemini` into the turn, so the skill body is in context before the agent writes the
@@ -106,8 +107,9 @@ extension calls the CLI. Nothing else duplicates that logic.
 shared git exclude (or `.gitignore` with `--tracked`). Gemini's files are inputs: read them,
 decide what to keep, and do the copy, edit and commit yourself.
 
-**It is slow.** One call can take minutes (15 minutes by default). The tool blocks and streams
-progress; a cancelled turn kills the CLI's process group.
+**It is slow.** One call can take minutes (15 minutes by default). By default the tool blocks
+and streams progress (a cancelled turn kills the CLI's process group); pass `background: true`
+to return right after dispatch and receive the outcome later as a follow-up message.
 
 ### Install
 

@@ -53,17 +53,21 @@ and return the outcome. A workflow child gets the tool through the `gemini` role
 const review = await agent("Review the auth module for correctness.", { role: "gemini" });
 ```
 
-The tool takes seven parameters: `task` (the goal, a brief), `deliverable` (the acceptance),
+The tool takes eight parameters: `task` (the goal, a brief), `deliverable` (the acceptance),
 `paths` (what Gemini may read), `model` (`default` or a Gemini model name), `new_chat`
 (start a fresh chat instead of continuing this session's), `chat` (continue a specific chat id
-of this session), and `edits` (let Gemini change project files; read-only by default).
+of this session), `edits` (let Gemini change project files; read-only by default), and
+`background` (return right after dispatch and deliver the finished outcome later as a follow-up
+message; default `false`).
 
 Give Gemini a brief, not a one-line query: it is an autonomous agent and plans its own steps.
 
-It can also leave files beside its result. Ask for a named artifact in the brief - an image, a
-chart, a data file - and the result names the path; read it like any other file, and an image
-comes back as an image you can see. Artifacts land under `.gemini-task/`, which is git-excluded;
-read them straight from the path the result names, without copying them into the project.
+It can also leave files beside its result. Ask for a named artifact by file name only (never a
+project path) - an image, a chart, a data file - and do not wrap task-folder artifact filenames
+in backticks inside `deliverable` (the quality gate treats backticked filenames there as
+mandatory project-root files). Artifacts land under `.gemini-task/<task_id>/`, which is
+git-excluded; read them straight from the path the result names (an image comes back as an
+image you can see), without copying them into the project.
 Set `model` to pick a Gemini model; with no model, the app default (`GEMINI_APP_DEFAULT_MODEL`)
 or the current UI model applies. Model names are not discoverable today, so pass a name you
 know; an unknown name fails and the switchable list comes back in the message.
@@ -194,5 +198,6 @@ cd pi-subagent && PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -B -m unittest disc
 node pi-subagent/tests/test_extension_harness.mjs
 ```
 
-No test touches Gemini.app: the CLI is shadowed by a fake. The harness also checks that the
+No test touches Gemini.app: the CLI is shadowed by a fake. The harness also checks skill YAML
+frontmatter, non-blocking `background: true` dispatch and follow-up delivery, and that the
 skill names every tool parameter and no other argument.

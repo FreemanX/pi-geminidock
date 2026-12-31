@@ -519,6 +519,32 @@ class RunTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GEMINI_APP_MAX_UPTIME_SECS": "1234"}, clear=False):
             self.assertEqual(core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"], "1234")
 
+    def test_in_flight_new_chat_binds_conv_id_and_blocks_named_claim(self):
+        self._write_conv_state("conv-live")
+        observed = {}
+
+        def fake_dispatch(cmd, on_progress):
+            self.assertIn("--new-chat", cmd)
+            on_progress("[gemini-app-run] task 20250101-000000 dispatched to Gemini (conversation=conv-live)")
+            observed["claim"] = core._try_claim_named_chat("s1", "conv-live", os.getpid() + 1)
+            observed["entries"] = list(core._read_sessions()["s1"]["chats"])
+            return 0, "", ""
+
+        seen = []
+        with mock.patch.object(core, "_dispatch", side_effect=fake_dispatch):
+            outcome = core.run(self._spec(session_id="s1"), timeout_min=15, on_progress=seen.append)
+
+        self.assertEqual(observed["claim"], "chat_busy")
+        self.assertEqual(len(observed["entries"]), 1)
+        self.assertEqual(observed["entries"][0]["conv_id"], "conv-live")
+        self.assertEqual(observed["entries"][0]["busy_pid"], os.getpid())
+        self.assertTrue(any("conversation=conv-live" in line for line in seen), seen)
+        self.assertEqual(outcome.status, "done")
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertEqual(core.session_chats("s1"), ["conv-live"])
+        final_entries = core._read_sessions()["s1"]["chats"]
+        self.assertEqual(final_entries[0]["busy_pid"], 0)
+
     def test_stream_new_lines_preserves_byte_offset_on_invalid_utf8(self):
         import tempfile
 
