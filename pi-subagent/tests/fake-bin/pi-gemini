@@ -4,10 +4,14 @@
 # contract from docs/design-pi-subagent.md section 3.2, and never touches Gemini.app.
 #
 # Behaviour is selected by FAKE_MODE:
-#   done     print a `done` outcome and exit 0
-#   error    print an `error` outcome and exit 12
-#   slow     sleep FAKE_SLEEP seconds, then print a `done` outcome
-#   trap     ignore SIGTERM (parent and child) and stay alive until SIGKILL
+#   done        print a `done` outcome and exit 0
+#   error       print an `error` outcome and exit 12
+#   slow        sleep FAKE_SLEEP seconds, then print a `done` outcome
+#   bg-slow     emit dispatch stderr line, sleep FAKE_SLEEP, then print a `done` outcome
+#   bg-error    emit dispatch stderr line, sleep FAKE_SLEEP, then print an `error` outcome (exit 12)
+#   bg-blocked  emit dispatch stderr line, sleep FAKE_SLEEP, then print a `blocked` outcome (exit 17)
+#   bg-garbage  emit dispatch stderr line, sleep FAKE_SLEEP, then exit 3 with non-JSON stderr
+#   trap        ignore SIGTERM (parent and child) and stay alive until SIGKILL
 #
 # FAKE_ARGV_LOG records the argv so a test can assert the extension's command line.
 
@@ -39,6 +43,36 @@ slow)
 {"status":"done","task_id":"t-2","conv_id":"c-2","result_path":null,"result":"","exit_code":0,"message":"slow done","retryable":false}
 JSON
 	exit 0
+	;;
+bg-slow)
+	printf '[gemini-app-run] task t-bg-1 dispatched to Gemini (conversation=c-bg-1, foreground 0.50s)\n' >&2
+	sleep "${FAKE_SLEEP:-0.4}"
+	cat <<JSON
+{"status":"done","task_id":"t-bg-1","conv_id":"c-bg-1","result_path":"${FAKE_RESULT_PATH:-/tmp/result.md}","result":"Status: ok\n## Result\nBackground done.","exit_code":0,"message":"background done","retryable":false,"chat_action":"new"}
+JSON
+	exit 0
+	;;
+bg-error)
+	printf '[gemini-app-run] task t-bg-err dispatched to Gemini (conversation=c-bg-err)\n' >&2
+	sleep "${FAKE_SLEEP:-0.3}"
+	cat <<JSON
+{"status":"error","task_id":"t-bg-err","conv_id":"c-bg-err","result_path":null,"result":"","exit_code":12,"message":"late session error","retryable":true,"chat_action":""}
+JSON
+	exit 12
+	;;
+bg-blocked)
+	printf '[gemini-app-run] task t-bg-blk dispatched to Gemini (conversation=c-bg-blk)\n' >&2
+	sleep "${FAKE_SLEEP:-0.3}"
+	cat <<JSON
+{"status":"blocked","task_id":"t-bg-blk","conv_id":"c-bg-blk","result_path":null,"result":"","exit_code":17,"message":"waiting for confirmation","retryable":true,"chat_action":""}
+JSON
+	exit 17
+	;;
+bg-garbage)
+	printf '[gemini-app-run] task t-bg-garb dispatched to Gemini (conversation=c-bg-garb)\n' >&2
+	sleep "${FAKE_SLEEP:-0.3}"
+	echo "not json after handoff" >&2
+	exit 3
 	;;
 garbage)
 	echo "not json at all" >&2

@@ -57,8 +57,9 @@ marked; the rest are its own account and are not verified here.
 
 **Keep on pi** — not because Gemini cannot, but because the work belongs with the session:
 
-- Changes to the repository under work. The code, tests and commits stay on pi, so they stay
-  reviewable and the git history stays clean (§5).
+- Changes to the repository under work, unless `edits: true` is passed for a scoped coding
+  task. By default delegations are read-only; even with `edits: true`, review the diff on pi
+  and never let Gemini push (§5).
 - Work that needs this conversation's context, or an answer needed immediately.
 
 **Reach limits that are real:**
@@ -73,7 +74,8 @@ marked; the rest are its own account and are not verified here.
 - **It can run shell commands as you.** That is the security consequence, and it is why §5.4
   is not a footnote.
 
-The boundary the skill states: **review and report, never modify** the repository.
+The boundary the skill states: **read-only by default; scoped edits only with `edits: true`**
+(Gemini may commit on a working branch when asked, and never pushes).
 
 ---
 
@@ -104,7 +106,7 @@ CLI. The CLI is called by the pi extension's tool. Nothing else duplicates that 
 | `pi-gemini` | CLI wrapper; `run --json`, `isolate`, `status` | `pi-subagent/` |
 | `brief_template.md` | the brief text, single source | `pi-subagent/` |
 | `gemini-dock` extension | registers the `gemini` tool and `/gemini` | `pi-subagent/extensions/` |
-| `gemini` skill | the discipline: when to use, when not, limits | `~/.agents/skills/gemini/` |
+| `gemini` skill | the discipline: when to use, when not, limits | `pi-subagent/skills/gemini/` (installed to `~/.pi/agent/skills/gemini/`) |
 | `gemini` role | gives a workflow child the tool | `<agentDir>/subagents/` |
 
 ### 2.2 Why the seams are here
@@ -234,17 +236,17 @@ parameters: Type.Object({
   new_chat:    Type.Optional(Type.Boolean({ description: "Start a new Gemini chat for a new task instead of continuing this session's chat." })),
   chat:        Type.Optional(Type.String({ description: "Continue this chat id (one of this session's chats) instead of the most recent free one." })),
   edits:       Type.Optional(Type.Boolean({ description: "Let Gemini change files in the project. Default: it leaves them alone." })),
+  background:  Type.Optional(Type.Boolean({ description: "Return as soon as the task is dispatched and deliver the outcome later as a follow-up message. Default: false (wait for completion)." })),
 })
 ```
 
-**Why these four.** Gemini is an *agent*, not a search API: a one-line `task` wastes a
-multi-minute autonomous run and returns something shallow. The schema pushes the caller
-toward a brief. `paths` also carries the isolation allowlist structurally rather than as
-prose advice (§5), and `deliverable` becomes the brief's acceptance section, which
-`gemini-app-run`'s quality gate actually parses (§4).
-
-No `action`/`status` parameter. The tool blocks with progress (§8.2); a task that outlives
-the turn is a future concern (§13).
+**Why these eight parameters.** Gemini is an *agent*, not a search API: a one-line `task`
+wastes a multi-minute autonomous run and returns something shallow. The schema pushes the
+caller toward a brief. `paths` carries the isolation allowlist structurally (§5),
+`deliverable` becomes the brief's acceptance section parsed by the quality gate (§4),
+`new_chat`/`chat` address per-session chats (§3.4), `edits` opts into scoped project edits,
+and `background` switches from blocking progress streaming to non-blocking follow-up delivery
+(§8.2). There is still no `action`/`status` polling parameter.
 
 **`dir` comes from the tool context, not the schema.** The parameters are frozen and none of
 them is a directory: the project is `ctx.cwd`, which is also the folder whose link
@@ -277,6 +279,10 @@ across sessions.
 - `busy_pid` is this module's own concurrency signal: a dispatch marks its chat busy for
   the whole task (a new chat reserves a pending slot before its conv id is known), and
   clears it in a `finally`. A dead pid is ignored, so a killed process never blocks a slot.
+- `chat` (`--chat <id>`) routes to `_named_chat_dispatch`: it claims that specific chat of
+  the session while enforcing the same 4-chat concurrency cap (waiting for a free slot or for
+  the named chat to finish before returning exit 18). `_validate_spec` rejects setting `chat`
+  and `new_chat` together and requires `session_id` whenever `chat` is set.
 - `new_chat: true` always opens a new chat (subject to the same slot cap) and puts it at
   the front of the session's list; the older chats stay in the list for reuse.
 - A chat that is gone (exit 18, "was not found or is unavailable") is forgotten and the
@@ -296,25 +302,25 @@ across sessions.
 
 ### 4.1 The contract the template must satisfy
 
-`check_result_quality` (`gemini-app-run:1378`) machine-checks `result.md`:
+`check_result_quality` (`gemini-app-run:1406`) machine-checks `result.md`:
 
 - first non-empty line matches
   `^(?:[#>*\-\s]*)(?:状态|Status)\s*[:：]\s*(ok|partial|blocked|完成|部分完成|停下|关卡|没做成)\b`
-  with `re.IGNORECASE` (`:1389`);
+  with `re.IGNORECASE` (`check_result_quality`, `:1417`);
 - each of `QUALITY_REQUIRED_SECTIONS` = 结果/Result, 改动/Changes, 验证/Verification,
-  没做完/Unfinished, 要我接手/Handover must appear as a heading or bold label (`:247`, `:1391`);
+  没做完/Unfinished, 要我接手/Handover must appear as a heading or bold label (`:247`, `:1419-1424`);
 - the brief's acceptance heading is read as
-  `^##\s*(?:怎么算过|验收标准|验收|Acceptance criteria|Acceptance|How it is judged)\s*$` (`:1405`);
+  `^##\s*(?:怎么算过|验收标准|验收|Acceptance criteria|Acceptance|How it is judged)\s*$` (`:1433`);
 - **every backticked filename in that acceptance section must exist under `project_dir`**,
-  except `brief.md` and `result.md` (`:1409-1418`);
+  except `brief.md` and `result.md` (`:1436-1446`);
 - if the acceptance text matches `测试|单测|pytest|test|通过|pass|passes|passed`
-  (case-insensitive), the Verification body must contain a digit (`:1419-1423`);
-- the Verification body is delimited by `没做完|要我接手|Unfinished|Handover` (`:1420`);
-- the last non-empty line of `result.md` must be `DONE` (`check_result_done`, `:1303`).
+  (case-insensitive), the Verification body must contain a digit (`:1447-1451`);
+- the Verification body is delimited by `没做完|要我接手|Unfinished|Handover` (`:1448`);
+- the last non-empty line of `result.md` must be `DONE` (`check_result_done`, `:1331`).
 
 English alternatives are accepted, so the template is English-only. The gate is enabled by
 `--quality-gate` or automatically when the brief contains the literal
-`Status: ok|partial|blocked` (`:1375`); the design passes `--quality-gate` explicitly.
+`Status: ok|partial|blocked` (`_should_enable_quality_gate`, `:1403`); the design passes `--quality-gate` explicitly.
 
 Two checks are easy to trip by wording: an acceptance bullet that names a file makes that
 file **mandatory**, and a bullet containing the word "test" makes a **number** mandatory in
@@ -332,8 +338,7 @@ A few ground rules, so this stays safe:
 
 - Stay inside <project_dir>, and keep to <paths>. If you need something outside
   those, tell me rather than going to read it.
-- Put anything you produce in this task's folder. Leave the project's own files
-  exactly as they are.
+- <file_rule>
 - If a step looks destructive or hard to undo, stop and tell me instead of doing it.
 
 <instructions>
@@ -390,7 +395,7 @@ keyword without a digit; `check_result_done` covers the `DONE` line separately.
 **Gemini-generated content is never committed directly.** The main agent decides.
 
 Output already lands under `<project>/.gemini-task/<task_id>/` (`create_task_dir`,
-`gemini-app-run:1210`). Three things make that a guarantee:
+`gemini-app-run:1237`). Three things make that a guarantee:
 
 ### 5.1 The atomic hook — `ensure_isolation(project_dir)`
 
@@ -445,8 +450,9 @@ The brief confines output to the task directory and names the allowed paths (§4
 
 ### 5.3 The main agent promotes deliberately
 
-Gemini's files are inputs. The main agent reads them and does the copy/edit/commit itself.
-**Gemini writes, the main agent commits.**
+Gemini's files are inputs. The main agent reads them and decides what to keep (with
+`edits: true`, Gemini may commit on a working branch when asked, and never pushes).
+**Gemini writes, the main agent reviews.**
 
 ### 5.4 The grant is wider than the project, and it is not a sandbox
 
@@ -485,16 +491,16 @@ review workflow, not the machine.
 
 ### 6.1 What is true
 
-- `--model <name>` is passed to the helper's dispatch (`gemini-app-run:2771`) and recorded
-  in task state (`:2438`, `:2468`).
-- With no `--model`, `GEMINI_APP_DEFAULT_MODEL` applies, else the current UI model (`:2438`).
-- **A `[重]`/`[方案]` brief marker does NOT select a model.** `gemini-app-run:2439-2442`
+- `--model <name>` is passed to the helper's dispatch (`gemini-app-run` `cmd_run`, `:2798-2799`,
+  and `:2614-2615` for follow-up) and recorded in task state (`:2466`, `:2494`).
+- With no `--model`, `GEMINI_APP_DEFAULT_MODEL` applies, else the current UI model (`:2466`).
+- **A `[重]`/`[方案]` brief marker does NOT select a model.** `gemini-app-run` (`:2466-2470`)
   only probes the tier with `read-model` and prints a warning. The effective model is
   `args.model or GEMINI_APP_DEFAULT_MODEL`, and `--model` is appended only when non-empty
-  (`:2767-2771`). `ax_helper.swift:3557` switches only when a target name is non-empty.
+  (`:2798-2799`). `ax_helper.swift` (`selectModelIfNeeded`, `:3591-3592`, `:4212-4213`) switches only when a target name is non-empty.
 - **Model names are not discoverable.** `read-model` emits only `model_tier` and
-  `model_readable` (`ax_helper.swift:4793-4815`); `available_models` exists on `JSONResult`
-  (`:110`) but is populated only by a dispatch that attempts a switch (`:3576`, `:4147`).
+  `model_readable` (`ax_helper.swift` `read-model` handler, `:4876-4900`); `available_models` exists on `JSONResult`
+  (`:112`) but is populated only by a dispatch that attempts a switch (`:3610`, `:4230`).
 
 ### 6.2 The design
 
@@ -519,7 +525,9 @@ know a name, so goal 4 is usable but not self-service.
 
 ## 7. Error handling
 
-Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
+Every documented exit code (`docs/reference.md` §2) maps to an `Outcome` (`14` and `15` fall
+through to the generic `error` / `retryable=no` handler in `classify_exit`, which surfaces the
+last stderr line — including the switchable model list on an unknown `--model`).
 
 | Code | Meaning | `status` | `retryable` | Adapter behaviour |
 |---|---|---|---|---|
@@ -528,7 +536,9 @@ Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
 | 10 | no Accessibility | `error` | no | tell the user which panes to grant |
 | 11 | Gemini.app missing, **or the Mac is locked** | `error` | split | locked → ask them to unlock and retry; else install/start |
 | 12 | session/task-mode error | `error` | yes | retry once, then report |
-| 13 | **six distinct causes** | split | mixed | see below |
+| 13 | **seven distinct causes** | error | mixed | see below |
+| 14 | prompt send / model-switch failure | `error` | no | generic fallback; surface stderr (e.g., switchable model list) |
+| 15 | helper compile / run error | `error` | no | generic fallback; surface stderr |
 | 16 | stalled without `DONE` | `partial` | yes | read the partial `result.md`; offer `--conv-id` continue |
 | 17 | human confirmation pending | `blocked` | yes | tell the user a card is waiting in Gemini |
 | 18 | the session's chat is busy or gone | `error` | yes | gone → replaced once by a new chat; busy → wait or `new_chat: true` |
@@ -537,11 +547,11 @@ Every documented exit code (`docs/reference.md` §2) maps to an `Outcome`.
 | 130 | interrupted | `error` | yes | report cancellation |
 
 **Exit 13 is overloaded** and must be sub-classified, not reported as one thing. It is
-emitted for: folder not linked; `pool_all_busy`; **an empty pool** (`ax_helper.swift:1822` —
+emitted for: folder not linked; `pool_all_busy`; **an empty pool** (`ax_helper.swift` `selectReusableMountedConversation`, `:1824` —
 a linked parent with no free slot, which dispatch refuses to build because building steals
-focus); dispatch-lock timeout (`:2556`, `:2670`, `:2743`); dispatch-phase timeout (`:2577`,
-`:2661`, `:2736`); Gemini.app manually closed (`:2657`); and a signal before dispatch starts
-(`:2520-2527`).
+focus); dispatch-lock timeout (`gemini-app-run`, `:2584`, `:2698`, `:2771`); dispatch-phase
+timeout (`:2605`, `:2658`, `:2689`, `:2764`, `:2793`, `:2873`); Gemini.app manually closed
+(`:2685`, `:2912`); and a signal before dispatch starts (`:2541-2552`).
 
 The empty pool is the one that bites on a first run, and it recurs: a dispatch consumes its
 slot, so a linked parent can be at zero again. Provisioning is therefore not only a fan-out
@@ -567,8 +577,9 @@ the non-lock case says install or start the app, and that one is not retryable.
 ### 8.1 Dispatch is serialized
 
 `dispatch.lock` is a *"two-level priority + FCFS queue lock, still mutually exclusive on
-dispatch.lock"* (`gemini-app-run:1043`), with an 8-minute dispatch-phase bound (`:192`) and
-`pool_all_busy` backoff (`:95`). So N parallel tool calls are N **queued** dispatches, then
+dispatch.lock"* (`gemini-app-run` `fair_lock`, `:1064`), with an 8-minute dispatch-phase bound
+(`DISPATCH_TIMEOUT_SEC`, `:193`) and `pool_all_busy` backoff (`DEFAULT_MAX_POOL_BUSY_RETRIES`,
+`:96`). So N parallel tool calls are N **queued** dispatches, then
 as much concurrency as one GUI app provides.
 
 The tool description and the skill must say so. With session chats (§3.4) a wide fan-out
@@ -579,16 +590,19 @@ chats, up to 4 running at once, and queue behind the dispatch lock for the dispa
 
 `execute(toolCallId, params, signal, onUpdate, ctx)` gets a `signal` and `onUpdate` and
 there is **no documented tool timeout** in `settings.md` or `extensions.md` (UNVERIFIED that
-none exists in practice). So:
+none exists in practice). Two modes cover both needs:
 
-- `execute` **blocks**, and streams `onUpdate` progress (phase, elapsed, queue state) so the
-  call does not look hung.
-- It honours `signal`: on abort, terminate the CLI's **process group**, or a cancelled turn
-  leaves a dispatch running.
+- **Blocking (default, `background: false`)**: `execute` blocks and streams `onUpdate`
+  progress (phase, elapsed, queue state) so the call does not look hung. It honours `signal`:
+  on abort, it terminates the CLI's **process group** so a cancelled turn leaves no dispatch
+  running.
+- **Non-blocking (`background: true`)**: `execute` streams `onUpdate` only during the
+  pre-handoff dispatch probe, stops `onUpdate` permanently at handoff, detaches the turn's
+  `signal`, and returns immediately with `status: "running"` (and `taskId`/`convId` once
+  dispatched). When the CLI finishes, the extension delivers the outcome via `pi.sendMessage`
+  (`deliverAs: "followUp"`, `triggerTurn: true`), suppressing delivery on `session_shutdown`
+  or cross-session switches. Workflow children must keep `background: false`.
 - The tool description states the expected duration, or the agent will retry or give up.
-
-A handoff/`status` model (dispatch, return a `task_id`, poll later) is the future option if
-long calls prove disruptive (§13).
 
 ---
 
@@ -596,16 +610,15 @@ long calls prove disruptive (§13).
 
 | Artifact | Always-on | Basis |
 |---|---|---|
-| `gemini` tool schema (`direct`, 5 params) | ~180-300 | short description, scalars + one array |
+| `gemini` tool schema (`direct`, 8 params) | ~240-360 | short description, scalars + one array |
 | `gemini` skill frontmatter | ~50-80 | name + description |
 | Skill body | 0 | read on demand |
 | `gemini` role (workflow children only) | 0 in the main session | a child's cost, per call |
 | Core, CLI, brief template | 0 | separate process |
 
-**Measured: the tool (five parameters now) and `/gemini` add 321 prompt tokens** (3053 with,
-2732 without), so the total with the skill frontmatter is roughly 360-380, inside the 250-380
-estimate. Recorded in
-the README. No `promptGuidelines`: the discipline lives in the skill (§10).
+**Measured baseline (at 5 parameters): the tool and `/gemini` added 321 prompt tokens** (3053
+with, 2732 without); the schema now has 8 parameters (`chat`, `edits`, `background` added).
+Recorded in the README. No `promptGuidelines`: the discipline lives in the skill (§10).
 
 If the measurement is too high, the fallback is `deferred` exposure plus `tool_search`; that
 trades discoverability for context.
@@ -619,7 +632,7 @@ Two artifacts, split by lifetime, with no overlap:
 | Artifact | Always-on? | Carries |
 |---|---|---|
 | Tool `description` | yes | **what the tool is for** (one clause) + how to call it and its args |
-| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the session chat, the review-not-modify boundary, isolation, exit codes, slowness |
+| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the session chat, the read-only-by-default boundary, isolation, exit codes, slowness |
 
 The tool description must name the *purpose*, not only the arguments — a description listing
 only args makes the tool undiscoverable, because nothing tells the agent when to reach for
@@ -652,18 +665,23 @@ pi-subagent/
   extensions/
     index.ts                     registers the tool and /gemini
     package.json                 pi package manifest
+  role/
+    gemini.md                    the role source (installed to <agentDir>/subagents/)
+  skills/
+    gemini/
+      SKILL.md                   the skill source (installed to ~/.pi/agent/skills/gemini/)
   README.md                      install, usage, the security caveat, pool provisioning
   tests/
+    fake-bin/pi-gemini           fake CLI for extension harness tests
     test_brief_template.py
     test_gemini_core.py
     test_gemini_core_run.py
     test_isolation.py
     test_cli_contract.py
-    test_extension_schema.py     tool schema shape + the skill drift guard
-    test_e2e_gemini_tool.py      opt-in: GEMINI_SUBAGENT_LIVE=1
+    test_extension_harness.mjs   extension mapping, background handoff, drift guard, skill frontmatter
 
-~/.agents/skills/gemini/SKILL.md   the discipline (discovered by main session AND children)
-<agentDir>/subagents/gemini.md     the role (workflow children)
+~/.pi/agent/skills/gemini/SKILL.md  installed skill (discovered by main session AND children)
+<agentDir>/subagents/gemini.md      installed role (workflow children)
 ```
 
 Install (out-of-tree, mirroring the existing pattern):
@@ -687,7 +705,7 @@ No file outside `pi-subagent/` in the repository is modified.
 - **Deliverable:** `gemini_core.py`, `brief_template.md`, `pi-gemini` (`run`/`isolate`/`status`).
 - **Acceptance:** the brief passes the real `check_result_quality` (§4.3); `ensure_isolation`
   is idempotent, correct on the trailing-slash trap, no-ops when already ignored, and skips
-  a non-repo; `classify_exit` returns the §7 row for every documented code including the six
+  a non-repo; `classify_exit` returns the §7 row for every documented code including the seven
   exit-13 causes; `select_model` passes an explicit name through and omits `--model` for
   `default`; `pi-gemini run --json` emits the `Outcome` contract.
 - **Risks:** template drift from the parser (mitigated: the test imports the real function).
@@ -705,7 +723,7 @@ No file outside `pi-subagent/` in the repository is modified.
 
 ### Phase 3 — skill, role, workflow integration
 
-- **Deliverable:** `~/.agents/skills/gemini/SKILL.md`, `<agentDir>/subagents/gemini.md`,
+- **Deliverable:** `~/.pi/agent/skills/gemini/SKILL.md`, `<agentDir>/subagents/gemini.md`,
   a fan-out example.
 - **Acceptance:** a workflow child with the role has the tool and the skill; the drift guard
   passes; the fan-out example runs (against a fake CLI) and reports pool queueing.
@@ -730,10 +748,12 @@ No file outside `pi-subagent/` in the repository is modified.
    *Cost if wrong:* goal 4 is usable but not self-service until the subcommand exists.
 2. **`direct` vs `deferred` exposure.** *Recommendation:* `direct`, measured in Phase 2.
    *Cost if wrong:* a few hundred always-on tokens; switching is one line.
-3. **Long calls block the turn (§8.2).** *Recommendation:* block with progress; the design's
-   shape follows from there being no documented tool timeout. *Cost if wrong:* a 15-minute
-   call is disruptive; the fallback is a dispatch-plus-`status` handoff, which needs the
-   `action` parameter the schema deliberately omits.
+3. **Long calls blocking vs background (§8.2).** *Recommendation:* block with progress by
+   default (`background: false`) and opt into `background: true` for long tasks that should
+   not hold the turn (outcome delivered via `pi.sendMessage` follow-up). *Cost / limit:* a
+   running `background: true` task has no in-pi cancel tool (stop in Gemini.app or end the pi
+   session), and callers must not edit/test/commit in the working tree during a background
+   `edits: true` run.
 4. **The parent-folder grant is wider than the project (§5.4).** *Recommendation:* the three
    layers, with the per-project link for sensitive repos. *Cost if wrong:* Gemini can read
    sibling projects. This is the most consequential risk in the design and it is

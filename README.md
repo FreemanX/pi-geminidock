@@ -33,15 +33,16 @@ Everything below is on `main`.
 
 pi can now delegate work to Gemini through a tool, the same way it calls `bash` or `read`:
 
-- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with seven parameters (`task`,
-  `deliverable`, `paths`, `model`, `new_chat`, `chat`, `edits`). It spawns the `pi-gemini` CLI, maps its JSON
-  outcome to the model-facing result, streams progress while Gemini runs, and kills the CLI's
+- **The `gemini` tool** — a pi extension (`pi-subagent/extensions/`) with eight parameters (`task`,
+  `deliverable`, `paths`, `model`, `new_chat`, `chat`, `edits`, `background`). It spawns the `pi-gemini` CLI, maps its JSON
+  outcome to the model-facing result, streams progress while Gemini runs (or returns right after
+  dispatch with `background: true` and delivers the result as a follow-up), and kills the CLI's
   process group on abort.
 - **`/gemini <task>`** — a slash command for handing a task over by hand. It expands
   `/skill:gemini` into the turn, so the skill body is in context before the agent writes the
   brief.
 - **The `gemini` skill** — carries the routing discipline: when to delegate, when to keep the
-  work on pi, the session-chat rules, the review-not-modify boundary, exit codes and limits. Its
+  work on pi, the session-chat rules, the read-only-by-default boundary, exit codes and limits. Its
   body is read on demand, so it costs only its frontmatter.
 - **The `gemini` role** — gives a `workflow_bg` child the tool, so a workflow step can delegate
   to Gemini with no harness change.
@@ -101,13 +102,16 @@ with 22 functions over cyclomatic complexity 10, to erosion 0.000 / 0.157 with n
 mapping, model selection and the isolation hook. The `pi-gemini` CLI exposes it, and the pi
 extension calls the CLI. Nothing else duplicates that logic.
 
-**Isolation.** Gemini writes, the main agent commits. Before every dispatch the tool makes
+**Isolation.** Gemini writes, the main agent reviews. Before every dispatch the tool makes
 `<project>/.gemini-task/` un-committable, by appending a single entry to the repository's
-shared git exclude (or `.gitignore` with `--tracked`). Gemini's files are inputs: read them,
-decide what to keep, and do the copy, edit and commit yourself.
+shared git exclude (or `.gitignore` with `--tracked`). By default Gemini leaves project files
+alone; with `edits: true` it may make scoped changes and commit on a working branch when
+asked, and it never pushes. Treat Gemini's output and any diff as inputs to review before
+keeping or merging.
 
-**It is slow.** One call can take minutes (15 minutes by default). The tool blocks and streams
-progress; a cancelled turn kills the CLI's process group.
+**It is slow.** One call can take minutes (15 minutes by default). By default the tool blocks
+and streams progress (a cancelled turn kills the CLI's process group); pass `background: true`
+to return right after dispatch and receive the outcome later as a follow-up message.
 
 ### Install
 

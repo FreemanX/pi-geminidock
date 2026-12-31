@@ -38,7 +38,9 @@ Keep four chats, one per role, and address them with `chat`:
 Start each role's chat once with `new_chat: true` and keep the chat id from the outcome; pass
 `chat: <id>` on every later call to that role. Pass `edits: true` only for the coder. Put what
 the role must produce in `deliverable`: it becomes the brief's acceptance section, which the
-quality gate parses.
+quality gate parses. For long or parallel roles you may pass `background: true` so the turn
+does not block, but **never edit, test, or commit in the same working tree while a
+`background: true` + `edits: true` coder run is active**.
 
 ### 1. Brief the planner
 
@@ -62,6 +64,11 @@ Send the signed-off plan to the coder chat with `edits: true` and `new_chat: tru
 call. The coder changes files in the project, keeps the change minimal, and commits its work on
 the branch; it does not push. Ask for a short summary of what changed and which files.
 
+**Timeouts for large briefs:** The `gemini` tool has no timeout parameter and uses the CLI's
+**15-minute default** (`--timeout-min 15`). For a large coding brief, either split the work
+into sequential turns on the same coder chat (`chat: <coder id>`) when using the tool, or pass
+a larger `--timeout-min` (e.g., 25-30) when driving `pi-gemini run` via the CLI.
+
 ### 4. Grill the code
 
 Collect the diff with `git diff main...HEAD` and `git status --short` (new files do not appear in
@@ -83,24 +90,41 @@ tester with `chat: <tester id>`, and repeat, at most five fix rounds. A fix that
 behaviour goes back to the reviewer first. At five rounds, stop and report the failing
 requirements to the user.
 
-### 6. Finish through a pull request
+### 6. Check docs against the code
+
+After Step 5 passes and before opening a pull request, verify the repository's README, design
+docs, and skill texts match the latest code on **parameters, defaults, commands, and limits**.
+In this repository, check:
+
+- `README.md`
+- `pi-subagent/README.md`
+- `docs/design-pi-subagent.md`
+- `pi-subagent/skills/gemini/SKILL.md`
+- `.agents/skills/gemini-team/SKILL.md`
+
+If any doc is stale, send the doc fixes to the coder (`chat: <coder id>`, `edits: true`),
+re-run the test suites, and record `Docs:` in the Step 7 report.
+
+### 7. Finish through a pull request
 
 Commits are free: the coder commits as it works. The finished branch goes through a pull
 request and is squash-merged.
 
-When the reviewer has signed off and the tester reports every requirement passed, push the
-branch (`git push -u origin <branch>`), open a pull request to `main` (`gh pr create --base main
---head <branch> --title ... --body ...`), and squash-merge it (`gh pr merge --squash
---delete-branch`). Report to the user in this shape:
+When the reviewer has signed off, the tester reports every requirement passed, and the doc check
+is clean, push the branch (`git push -u origin <branch>`), open a pull request to `main`
+(`gh pr create --base main --head <branch> --title ... --body ...`), and squash-merge it
+(`gh pr merge --squash --delete-branch`). Report to the user in this shape:
 
 - the plan in one paragraph;
 - the review rounds: how many for the plan and for the code, and what the last one changed;
 - the tests the tester ran and their result;
+- the doc check result (`Docs:`);
 - the pull request number and the squash commit.
 
 ```
 Report: <one paragraph>. Plan review: 2 rounds, the last added a rollback case.
-Code review: 1 round, sign-off. Tests: 6 requirements, all passed. PR #12, squash commit abc1234.
+Code review: 1 round, sign-off. Tests: 6 requirements, all passed. Docs: verified in sync.
+PR #12, squash commit abc1234.
 ```
 
 ## Examples
@@ -149,7 +173,7 @@ Ask the tester to verify against the specification only:
 
 ```
 gemini(task: "Write end-to-end tests for the chats subcommand from these requirements only:
-... Run them with: python3 -m unittest discover -s pi-subagent/tests -t tests",
+... Run them with: python3 -m unittest discover -s pi-subagent/tests -t pi-subagent/tests",
        deliverable: "Each requirement passed or failed with evidence.",
        new_chat: true)
 ```
@@ -161,6 +185,8 @@ gemini(task: "Write end-to-end tests for the chats subcommand from these require
 - Each role is a Gemini chat, not a separate agent: the orchestrator relays every message.
 - Gemini is not sandboxed: the coder can change any file the linked folder reaches, so the
   orchestrator reads the diff before the pull request is merged.
+- Do not edit, test, or commit in the same working tree while a `background: true` +
+  `edits: true` coder run is active.
 - The coder commits on the branch as it works; the branch is squash-merged through a pull
   request, so the history on main stays one commit per change.
 - Opening a new chat takes a few seconds and briefly takes focus (the folder menu).
@@ -179,3 +205,7 @@ gemini(task: "Write end-to-end tests for the chats subcommand from these require
   requirements to the user.
 - **Exit 17 (blocked)**: a confirmation card is open in Gemini.app; ask the user to answer it,
   then continue the same chat with `chat`.
+- **Exit 124 (overall timeout)**: `gemini-app-run` auto-extends active runs up to 3x (45 min)
+  and on exit 124 hands back a **partial** `result.md`. Read the partial `result.md` and
+  continue the remaining work on the same `chat` id rather than discarding progress, or split
+  the remaining work / raise `--timeout-min` on the CLI.
