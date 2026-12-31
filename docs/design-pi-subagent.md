@@ -320,7 +320,7 @@ across sessions.
 
 English alternatives are accepted, so the template is English-only. The gate is enabled by
 `--quality-gate` or automatically when the brief contains the literal
-`Status: ok|partial|blocked` (`should_enable_quality_gate`, `:1403`); the design passes `--quality-gate` explicitly.
+`Status: ok|partial|blocked` (`_should_enable_quality_gate`, `:1403`); the design passes `--quality-gate` explicitly.
 
 Two checks are easy to trip by wording: an acceptance bullet that names a file makes that
 file **mandatory**, and a bullet containing the word "test" makes a **number** mandatory in
@@ -450,8 +450,9 @@ The brief confines output to the task directory and names the allowed paths (§4
 
 ### 5.3 The main agent promotes deliberately
 
-Gemini's files are inputs. The main agent reads them and does the copy/edit/commit itself.
-**Gemini writes, the main agent commits.**
+Gemini's files are inputs. The main agent reads them and decides what to keep (with
+`edits: true`, Gemini may commit on a working branch when asked, and never pushes).
+**Gemini writes, the main agent reviews.**
 
 ### 5.4 The grant is wider than the project, and it is not a sandbox
 
@@ -490,15 +491,15 @@ review workflow, not the machine.
 
 ### 6.1 What is true
 
-- `--model <name>` is passed to the helper's dispatch (`gemini-app-run` `cmd_dispatch`, `:2798-2799`,
+- `--model <name>` is passed to the helper's dispatch (`gemini-app-run` `cmd_run`, `:2798-2799`,
   and `:2614-2615` for follow-up) and recorded in task state (`:2466`, `:2494`).
 - With no `--model`, `GEMINI_APP_DEFAULT_MODEL` applies, else the current UI model (`:2466`).
 - **A `[重]`/`[方案]` brief marker does NOT select a model.** `gemini-app-run` (`:2466-2470`)
   only probes the tier with `read-model` and prints a warning. The effective model is
   `args.model or GEMINI_APP_DEFAULT_MODEL`, and `--model` is appended only when non-empty
-  (`:2798-2799`). `ax_helper.swift` (`selectModel`, `:3591`, `:4212`) switches only when a target name is non-empty.
+  (`:2798-2799`). `ax_helper.swift` (`selectModelIfNeeded`, `:3591-3592`, `:4212-4213`) switches only when a target name is non-empty.
 - **Model names are not discoverable.** `read-model` emits only `model_tier` and
-  `model_readable` (`ax_helper.swift` `cmdReadModel`, `:4876-4900`); `available_models` exists on `JSONResult`
+  `model_readable` (`ax_helper.swift` `read-model` handler, `:4876-4900`); `available_models` exists on `JSONResult`
   (`:112`) but is populated only by a dispatch that attempts a switch (`:3610`, `:4230`).
 
 ### 6.2 The design
@@ -546,7 +547,7 @@ last stderr line — including the switchable model list on an unknown `--model`
 | 130 | interrupted | `error` | yes | report cancellation |
 
 **Exit 13 is overloaded** and must be sub-classified, not reported as one thing. It is
-emitted for: folder not linked; `pool_all_busy`; **an empty pool** (`ax_helper.swift` `findReusableConversation`, `:1824` —
+emitted for: folder not linked; `pool_all_busy`; **an empty pool** (`ax_helper.swift` `selectReusableMountedConversation`, `:1824` —
 a linked parent with no free slot, which dispatch refuses to build because building steals
 focus); dispatch-lock timeout (`gemini-app-run`, `:2584`, `:2698`, `:2771`); dispatch-phase
 timeout (`:2605`, `:2658`, `:2689`, `:2764`, `:2793`, `:2873`); Gemini.app manually closed
@@ -631,7 +632,7 @@ Two artifacts, split by lifetime, with no overlap:
 | Artifact | Always-on? | Carries |
 |---|---|---|
 | Tool `description` | yes | **what the tool is for** (one clause) + how to call it and its args |
-| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the session chat, the review-not-modify boundary, isolation, exit codes, slowness |
+| Skill `SKILL.md` | frontmatter only | **the discipline**: when to use, when not, the limits, the session chat, the read-only-by-default boundary, isolation, exit codes, slowness |
 
 The tool description must name the *purpose*, not only the arguments — a description listing
 only args makes the tool undiscoverable, because nothing tells the agent when to reach for

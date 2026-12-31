@@ -73,8 +73,9 @@ or the current UI model applies. Model names are not discoverable today, so pass
 know; an unknown name fails and the switchable list comes back in the message.
 
 By default Gemini leaves project files alone; with `edits: true` it may make scoped changes in
-the project. Either way, treat the result as input: review it (and any diff), decide what to
-keep, and commit yourself: **Gemini writes, the main agent commits.**
+the project and commit on a working branch when asked, but it never pushes. Either way, treat
+the result as input: review it (and any diff) and decide what to keep: **Gemini writes, the
+main agent reviews.**
 
 ## Session chats
 

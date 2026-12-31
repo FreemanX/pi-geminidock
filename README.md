@@ -102,10 +102,12 @@ with 22 functions over cyclomatic complexity 10, to erosion 0.000 / 0.157 with n
 mapping, model selection and the isolation hook. The `pi-gemini` CLI exposes it, and the pi
 extension calls the CLI. Nothing else duplicates that logic.
 
-**Isolation.** Gemini writes, the main agent commits. Before every dispatch the tool makes
+**Isolation.** Gemini writes, the main agent reviews. Before every dispatch the tool makes
 `<project>/.gemini-task/` un-committable, by appending a single entry to the repository's
-shared git exclude (or `.gitignore` with `--tracked`). Gemini's files are inputs: read them,
-decide what to keep, and do the copy, edit and commit yourself.
+shared git exclude (or `.gitignore` with `--tracked`). By default Gemini leaves project files
+alone; with `edits: true` it may make scoped changes and commit on a working branch when
+asked, and it never pushes. Treat Gemini's output and any diff as inputs to review before
+keeping or merging.
 
 **It is slow.** One call can take minutes (15 minutes by default). By default the tool blocks
 and streams progress (a cancelled turn kills the CLI's process group); pass `background: true`
