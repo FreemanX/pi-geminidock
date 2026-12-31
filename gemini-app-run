@@ -876,13 +876,27 @@ def backup_composer_draft(draft_text: str) -> Path | None:
         return None
 
 
+STEP_TIMING_ORDER = (
+    "snapshot_ms",
+    "new_chat_ms",
+    "start_task_ms",
+    "folder_menu_ms",
+    "restore_ms",
+    "send_ms",
+    "conv_id_ms",
+)
+
+
 def _step_timing_note(resp: dict) -> str:
     """', steps: new_chat_ms=..., ...' from the helper's step timings, or ''."""
     timings = resp.get("step_timings_ms")
     if not isinstance(timings, dict) or not timings:
         return ""
+    ordered_keys = [k for k in STEP_TIMING_ORDER if k in timings]
+    ordered_keys.extend(sorted(k for k in timings if k not in STEP_TIMING_ORDER))
     parts = []
-    for key, value in timings.items():
+    for key in ordered_keys:
+        value = timings[key]
         try:
             parts.append(f"{key}={float(value):.0f}ms")
         except (TypeError, ValueError):
@@ -3248,7 +3262,7 @@ def cmd_run(args) -> int:
                             card_note = f" (card: {card})" if card else ""
                             eprint(
                                 f"[gemini-app-run] Warning: task {task_id} conversation {active_conv_id} is at needs-attention (waiting for confirmation){card_note};"
-                                f"no .alive heartbeat is written; if not done within {fmt_duration(needs_attention_fail_sec)} it is handed back as a failure."
+                                f" no .alive heartbeat is written; if not done within {fmt_duration(needs_attention_fail_sec)} it is handed back as a failure."
                             )
                         done_now, _ = check_result_done(result_path)
                         if done_now:

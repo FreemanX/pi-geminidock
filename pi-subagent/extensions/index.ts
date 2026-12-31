@@ -104,11 +104,12 @@ const geminiTool = defineTool({
 	description:
 		"Delegate a task to the local Gemini.app agent and return its result. It is a full agent on " +
 		"this Mac: research, writing, data and document work (PDF, Office, CSV), charts and HTML " +
-		"reports, image generation and editing, music and speech, Google Workspace, read-only code " +
-		"review, and local shell commands. It runs unattended and is slow - a call can take minutes - " +
-		"so send work that can proceed in the background. Pass a brief in `task`; it can also save " +
-		"files (an image, a chart) beside its result and name the path. A session runs up to 4 " +
-		"chats at once; pass `new_chat` for a fresh one.",
+		"reports, image generation and editing, music and speech, Google Workspace, code review, " +
+		"and local shell commands. Project files are read-only by default; pass `edits: true` to " +
+		"allow scoped edits in the project. It runs unattended and is slow - a call can take " +
+		"minutes - so send work that can proceed in the background. Pass a brief in `task`; it can " +
+		"also save files (an image, a chart) beside its result and name the path. A session runs up " +
+		"to 4 chats at once; pass `chat` to continue a specific chat or `new_chat` for a fresh one.",
 	exposure: "direct",
 	parameters: geminiParameters,
 	async execute(_toolCallId, params, signal, onUpdate, ctx) {
@@ -163,20 +164,28 @@ async function runGemini(
 
 	emit("gemini: dispatching", { status: "running", phase: "dispatching", elapsedMs: 0 });
 
-	// The last progress line from gemini-app-run, kept in the periodic update so a
-	// warning (a confirmation card waiting in the app) stays visible.
+	// The last progress line from gemini-app-run, with a sticky confirmation warning
+	// so routine status lines do not overwrite a waiting-for-confirmation alert.
+	const isAttentionLine = (text: string) => /needs[- ]attention|waiting for confirmation/i.test(text);
+	const clearsAttentionLine = (text: string) =>
+		/allowed tool|dispatched|complete|working|sent|still finishing/i.test(text);
 	let note = "";
+	let attentionNote = "";
+	const currentNote = () => attentionNote || note;
 	const progress = setInterval(() => {
 		const elapsedMs = Date.now() - startedAt;
-		emit(progressText(elapsedMs, note), { status: "running", phase: "running", elapsedMs });
+		emit(progressText(elapsedMs, currentNote()), { status: "running", phase: "running", elapsedMs });
 	}, PROGRESS_INTERVAL_MS);
 
 	let cli: CliResult;
 	try {
 		cli = await spawnCli(buildArgs(params, cwd, sessionId), cwd, signal, (line) => {
-			note = line.replace(/^\[gemini-app-run\]\s*/, "");
+			const cleaned = line.replace(/^\[gemini-app-run\]\s*/, "");
+			note = cleaned;
+			if (isAttentionLine(cleaned)) attentionNote = cleaned;
+			else if (attentionNote && clearsAttentionLine(cleaned)) attentionNote = "";
 			const elapsedMs = Date.now() - startedAt;
-			emit(progressText(elapsedMs, note), { status: "running", phase: "running", elapsedMs });
+			emit(progressText(elapsedMs, currentNote()), { status: "running", phase: "running", elapsedMs });
 		});
 	} finally {
 		clearInterval(progress);
@@ -337,7 +346,14 @@ function spawnCli(
 		child.on("exit", () => {
 			exited = true;
 		});
-		child.on("close", (code) => finish({ code, stdout, stderr, aborted }));
+		child.on("close", (code) => {
+			if (onStderrLine) {
+				const tail = stderrPending.trim();
+				stderrPending = "";
+				if (tail) onStderrLine(tail);
+			}
+			finish({ code, stdout, stderr, aborted });
+		});
 		child.on("error", (error) => finish({ code: null, stdout, stderr, aborted, spawnError: toError(error) }));
 
 		if (!signal) return;

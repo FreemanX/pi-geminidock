@@ -4678,6 +4678,40 @@ function run(argv) {
         ok2, issues2 = mod.check_result_quality(chinese_result, chinese_brief, project)
         self.assertTrue(ok2, issues2)
 
+    def test_step_timing_note_orders_and_filters(self):
+        """_step_timing_note orders canonical keys first, sorts extras, and skips non-numeric entries."""
+        loader = importlib.machinery.SourceFileLoader("gemini_app_run_timings", str(CLI_BIN))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(mod._step_timing_note({}), "")
+        self.assertEqual(mod._step_timing_note({"step_timings_ms": {}}), "")
+        self.assertEqual(mod._step_timing_note({"step_timings_ms": {"bad": "nan-text"}}), "")
+
+        note = mod._step_timing_note(
+            {
+                "step_timings_ms": {
+                    "conv_id_ms": 12.4,
+                    "zeta_ms": 7.0,
+                    "snapshot_ms": 100.2,
+                    "alpha_ms": 3.0,
+                    "bad": "oops",
+                    "send_ms": 50.6,
+                }
+            }
+        )
+        self.assertEqual(
+            note,
+            ", steps: snapshot_ms=100ms, send_ms=51ms, conv_id_ms=12ms, alpha_ms=3ms, zeta_ms=7ms",
+        )
+
+    def test_needs_attention_warning_has_space_after_semicolon(self):
+        """The needs_attention warning keeps a space after the semicolon before 'no .alive heartbeat'."""
+        src = CLI_BIN.read_text(encoding="utf-8")
+        self.assertIn('f" no .alive heartbeat is written;', src)
+        self.assertNotIn('f"no .alive heartbeat is written;', src)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

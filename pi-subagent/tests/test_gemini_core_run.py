@@ -434,6 +434,107 @@ class RunTest(unittest.TestCase):
         self.assertIsNone(core._result_path_from_stdout("relative/result.md\n"))
         self.assertIsNone(core._result_path_from_stdout(""))
 
+    def test_named_chat_respects_concurrency_cap(self):
+        self._seed_chats(("c1", 1), ("c2", 1), ("c3", 1), ("c4", 1))
+        with mock.patch.object(core, "SESSION_SLOT_WAIT_RETRIES", 0):
+            outcome = core.run(self._spec(session_id="s1", chat="conv-extra"), timeout_min=15)
+        self.assertEqual(outcome.status, "error")
+        self.assertEqual(outcome.exit_code, 18)
+        self.assertTrue(outcome.retryable)
+        self.assertIn("all 4 Gemini chats", outcome.message)
+        self.assertFalse(self.record.exists())
+
+    def test_named_chat_held_by_another_process_reports_named_busy(self):
+        self._seed_chats(("conv-named", 1))
+        with mock.patch.object(core, "SESSION_SLOT_WAIT_RETRIES", 0):
+            outcome = core.run(self._spec(session_id="s1", chat="conv-named"), timeout_min=15)
+        self.assertEqual(outcome.status, "error")
+        self.assertEqual(outcome.exit_code, 18)
+        self.assertTrue(outcome.retryable)
+        self.assertIn("conv-named", outcome.message)
+        self.assertNotIn("all 4 Gemini chats", outcome.message)
+        self.assertFalse(self.record.exists())
+
+    def test_named_chat_gone_is_forgotten_and_replaced_with_new_chat(self):
+        self._seed_chats(("conv-gone", 0))
+        self._write_conv_state("conv-fresh")
+        calls = []
+
+        def fake_dispatch(cmd, on_progress):
+            calls.append(cmd)
+            if len(calls) == 1:
+                return 18, "", f"conv-gone {core.CONV_MISSING_NEEDLE}"
+            return 0, "", ""
+
+        with mock.patch.object(core, "_dispatch", side_effect=fake_dispatch):
+            outcome = core.run(self._spec(session_id="s1", chat="conv-gone"), timeout_min=15)
+        self.assertEqual(outcome.status, "done")
+        self.assertEqual(outcome.chat_action, "new")
+        self.assertIn("--conv-id", calls[0])
+        self.assertIn("--new-chat", calls[1])
+        self.assertNotIn("conv-gone", core.session_chats("s1"))
+
+    def test_named_chat_uses_separate_finish_wait_budget(self):
+        self._seed_chats(("conv-named", 0))
+        self._write_conv_state("conv-named")
+        attempts = [0]
+
+        def fake_dispatch(cmd, on_progress):
+            attempts[0] += 1
+            if attempts[0] <= 2:
+                return 18, "", f"conv-named {core.CONV_BUSY_NEEDLE}"
+            return 0, "", ""
+
+        with (
+            mock.patch.object(core, "_dispatch", side_effect=fake_dispatch),
+            mock.patch.object(core, "SESSION_FINISH_WAIT_RETRIES", 2),
+            mock.patch.object(core, "SESSION_SLOT_WAIT_RETRIES", 0),
+            mock.patch.object(core, "SESSION_WAIT_POLL_SEC", 0),
+        ):
+            outcome = core.run(self._spec(session_id="s1", chat="conv-named"), timeout_min=15)
+        self.assertEqual(outcome.status, "done")
+        self.assertEqual(outcome.chat_action, "reused")
+        self.assertEqual(attempts[0], 3)
+
+    def test_validate_spec_rejects_invalid_chat_combinations(self):
+        with self.assertRaises(ValueError):
+            core._validate_spec(self._spec(session_id="s1", chat="conv-1", new_chat=True))
+        with self.assertRaises(ValueError):
+            core._validate_spec(self._spec(session_id="", chat="conv-1"))
+        # Whitespace-only chat is ignored.
+        core._validate_spec(self._spec(session_id="", chat="   "))
+        core._validate_spec(self._spec(session_id="s1", chat="   ", new_chat=True))
+
+    def test_dispatch_env_treats_blank_uptime_as_unset(self):
+        with mock.patch.dict(os.environ, {"GEMINI_APP_MAX_UPTIME_SECS": ""}, clear=False):
+            self.assertEqual(
+                core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"],
+                core.NO_PROACTIVE_RESTART_UPTIME_SECS,
+            )
+        with mock.patch.dict(os.environ, {"GEMINI_APP_MAX_UPTIME_SECS": "   "}, clear=False):
+            self.assertEqual(
+                core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"],
+                core.NO_PROACTIVE_RESTART_UPTIME_SECS,
+            )
+        with mock.patch.dict(os.environ, {"GEMINI_APP_MAX_UPTIME_SECS": "1234"}, clear=False):
+            self.assertEqual(core._dispatch_env()["GEMINI_APP_MAX_UPTIME_SECS"], "1234")
+
+    def test_stream_new_lines_preserves_byte_offset_on_invalid_utf8(self):
+        import tempfile
+
+        lines = []
+        with tempfile.TemporaryFile() as fh:
+            fh.write(b"bad\xffline\npartial")
+            fh.flush()
+            seen = core._stream_new_lines(fh, 0, lines.append)
+            self.assertEqual(seen, len(b"bad\xffline\n"))
+            self.assertEqual(len(lines), 1)
+            fh.seek(0, os.SEEK_END)
+            fh.write(b" rest\n")
+            fh.flush()
+            seen = core._stream_new_lines(fh, seen, lines.append)
+            self.assertEqual(lines[1], "partial rest")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -53,9 +53,10 @@ and return the outcome. A workflow child gets the tool through the `gemini` role
 const review = await agent("Review the auth module for correctness.", { role: "gemini" });
 ```
 
-The tool takes five parameters: `task` (the goal, a brief), `deliverable` (the acceptance),
-`paths` (what Gemini may read), `model` (`default` or a Gemini model name) and `new_chat`
-(start a fresh chat instead of continuing this session's).
+The tool takes seven parameters: `task` (the goal, a brief), `deliverable` (the acceptance),
+`paths` (what Gemini may read), `model` (`default` or a Gemini model name), `new_chat`
+(start a fresh chat instead of continuing this session's), `chat` (continue a specific chat id
+of this session), and `edits` (let Gemini change project files; read-only by default).
 
 Give Gemini a brief, not a one-line query: it is an autonomous agent and plans its own steps.
 
@@ -67,8 +68,9 @@ Set `model` to pick a Gemini model; with no model, the app default (`GEMINI_APP_
 or the current UI model applies. Model names are not discoverable today, so pass a name you
 know; an unknown name fails and the switchable list comes back in the message.
 
-Treat the result as input. Read it, decide what to keep, and do the copy, edit and commit
-yourself: **Gemini writes, the main agent commits.**
+By default Gemini leaves project files alone; with `edits: true` it may make scoped changes in
+the project. Either way, treat the result as input: review it (and any diff), decide what to
+keep, and commit yourself: **Gemini writes, the main agent commits.**
 
 ## Session chats
 
@@ -78,8 +80,8 @@ session)`). A later call continues the most recently used chat that is free and 
 says `(this session's chat)`; when that chat is busy, the call opens another one, so parallel
 calls fan out across chats with no extra argument. Chats are never reused across pi sessions.
 
-Pass `new_chat: true` to open a fresh chat for an unrelated task; it waits for a free slot when
-4 chats are already running. A fifth parallel call waits for one of the 4 to finish (10 s polls,
+Pass `chat` with an id from an earlier outcome to continue that specific chat, or `new_chat: true`
+to open a fresh chat for an unrelated task; both wait for a free slot when 4 chats are already running. A fifth parallel call waits for one of the 4 to finish (10 s polls,
 up to five minutes), then reports exit 18 if the wait expires.
 
 Right after a task writes `DONE`, its chat can still be finishing the turn for a minute or
@@ -122,8 +124,8 @@ app just because it has been open for a long time. Slow-app recovery stays on. S
 
 ## Context cost
 
-The extension is always-on context. Measured in the same session against a clean baseline, the
-`gemini` tool (five parameters now) and the `/gemini` command add **321 prompt tokens** (3053
+The extension is always-on context. Measured in the same session against a clean baseline (at
+five parameters), the `gemini` tool and the `/gemini` command added **321 prompt tokens** (3053
 with, 2732 without). The skill adds only its frontmatter, because its body is read on demand.
 Total always-on cost is therefore roughly 360-380 tokens, inside the design's 250-380 estimate.
 
