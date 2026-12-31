@@ -55,6 +55,8 @@ interface GeminiParams {
 	paths?: string[];
 	model?: string;
 	new_chat?: boolean;
+	chat?: string;
+	edits?: boolean;
 }
 
 interface CliResult {
@@ -87,6 +89,12 @@ const geminiParameters = Type.Object({
 		Type.Boolean({
 			description: "Start a new Gemini chat for a new task instead of continuing this session's chat.",
 		}),
+	),
+	chat: Type.Optional(
+		Type.String({ description: "Continue this chat id (one of this session's chats) instead of the most recent free one." }),
+	),
+	edits: Type.Optional(
+		Type.Boolean({ description: "Let Gemini change files in the project. Default: it leaves them alone." }),
 	),
 });
 
@@ -233,6 +241,8 @@ function buildArgs(params: GeminiParams, cwd: string, sessionId = ""): string[] 
 	for (const path of params.paths ?? []) args.push("--path", path);
 	if (params.model && params.model !== "default") args.push("--model", params.model);
 	if (params.new_chat) args.push("--new-chat");
+	if (params.chat) args.push("--chat", params.chat);
+	if (params.edits) args.push("--edits");
 	if (sessionId) args.push("--session-id", sessionId);
 	args.push("--json");
 	return args;

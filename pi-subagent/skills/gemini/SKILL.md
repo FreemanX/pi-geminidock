@@ -49,8 +49,9 @@ Delegate to Gemini:
 
 Keep this work on pi:
 
-- Changes to the repository you are working in. The code, tests and commits stay with you, so
-  they stay reviewable and the git history stays clean.
+- Changes to the repository you are working in, unless the user asks Gemini to make them. The
+  code, tests and commits stay with you, so they stay reviewable and the git history stays
+  clean; with `edits: true` Gemini may change project files, and you still review and commit.
 - Anything that needs the context of this conversation, or an answer you need right now - a
   call takes minutes.
 
@@ -69,9 +70,10 @@ calls fan out across chats without an extra argument. A chat is never reused acr
 sessions.
 
 Pass `new_chat: true` to open a fresh chat for a task unrelated to the previous one; it waits
-for a free slot when 4 chats are already running. A chat that is gone is replaced
-automatically; a chat that is still finishing its last turn is waited for, and only a chat
-that stays busy comes back as exit 18.
+for a free slot when 4 chats are already running. Pass `chat` with an id from an earlier
+outcome to continue that chat instead of the most recent free one. A chat that is gone is
+replaced automatically; a chat that is still finishing its last turn is waited for, and only a
+chat that stays busy comes back as exit 18.
 
 ### Write a brief, not a query
 
@@ -85,6 +87,13 @@ what you want in plain words, the way you would to a colleague. Do not open with
 preamble, do not explain what the tool is or how it works, and do not restate the ground rules -
 the brief carries those itself. A sentence or two of real intent, with the detail that actually
 matters, beats a bulleted spec.
+
+### Changing project files
+
+By default the brief tells Gemini to leave the project's own files alone and put what it
+produces in the task folder. Pass `edits: true` for a coding task: Gemini may then change
+files in the project, keeps the change minimal, and does not commit. Read the diff before you
+keep it.
 
 ### Files it produces
 

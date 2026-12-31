@@ -206,6 +206,8 @@ class TaskSpec:
     model: str | None = None
     session_id: str = ""
     new_chat: bool = False
+    chat: str = ""
+    edits: bool = False
 
 
 @dataclass
@@ -580,7 +582,17 @@ def ensure_isolation(project_dir: Path, *, tracked: bool = False) -> IsolationRe
 
 # --- brief and model (design sections 4 and 6) ------------------------------
 
-_PLACEHOLDER = re.compile(r"<(task|project_dir|paths|instructions|acceptance)>")
+_PLACEHOLDER = re.compile(r"<(task|project_dir|paths|instructions|acceptance|file_rule)>")
+
+# The ground rule about project files: read-only by default, editable with `edits`.
+FILE_RULE_READ_ONLY = (
+    "Put anything you produce in this task's folder. Leave the project's own files "
+    "exactly as they are."
+)
+FILE_RULE_EDITS = (
+    "You may change files in the project: make only the changes the task needs, keep "
+    "them minimal, and do not commit or push."
+)
 
 
 def build_brief(spec: TaskSpec) -> str:
@@ -595,6 +607,7 @@ def build_brief(spec: TaskSpec) -> str:
         "paths": paths,
         "instructions": str(spec.instructions).strip() or DEFAULT_INSTRUCTIONS,
         "acceptance": str(spec.deliverable).strip() or DEFAULT_ACCEPTANCE,
+        "file_rule": FILE_RULE_EDITS if spec.edits else FILE_RULE_READ_ONLY,
     }
     brief = _PLACEHOLDER.sub(lambda match: values[match.group(1)], template)
     # An empty placeholder - instructions by default - would otherwise leave a gap
@@ -996,15 +1009,49 @@ def _step_existing_chat(session_id, target, chats, skip, finish_waits, command, 
     return None, finish_waits
 
 
+def _named_chat_dispatch(session_id: str, target: str, command, on_progress) -> tuple:
+    """Dispatch into the chat the caller named, waiting while it is busy."""
+    if target not in session_chats(session_id):
+        remember_session_chat(session_id, target)
+    pid = os.getpid()
+    waits = 0
+    while True:
+        if _mark_chat_busy(session_id, target, pid):
+            try:
+                code, stdout, stderr = _dispatch(command(target, False), on_progress)
+            finally:
+                _clear_chat_busy(session_id, target, pid)
+            if _chat_busy(code, stderr) and waits < SESSION_FINISH_WAIT_RETRIES:
+                waits += 1
+                _progress(
+                    on_progress,
+                    f"chat {target} is still running; waiting ({waits}/{SESSION_FINISH_WAIT_RETRIES})",
+                )
+                _wait(SESSION_WAIT_POLL_SEC)
+                continue
+            return code, stdout, stderr, "reused"
+        # Another live dispatch of this session holds the chat: wait for it.
+        if waits >= SESSION_SLOT_WAIT_RETRIES:
+            return 18, "", CONV_SLOT_BUSY_NEEDLE, ""
+        waits += 1
+        _progress(
+            on_progress,
+            f"chat {target} is busy; waiting ({waits}/{SESSION_SLOT_WAIT_RETRIES})",
+        )
+        _wait(SESSION_WAIT_POLL_SEC)
+
+
 def _session_dispatch(session_id: str, spec: TaskSpec, command, on_progress, conv_of) -> tuple:
     """Pick a chat for this call and dispatch it.
 
     A session owns up to SESSION_CHAT_HISTORY chats and runs at most
     SESSION_MAX_CONCURRENT of them at once. A call without new_chat continues
     the most recently used chat that is free; when none is free it opens a new
-    chat, or waits for a slot when the cap is reached. Returns
-    (code, stdout, stderr, chat_action).
+    chat, or waits for a slot when the cap is reached. `chat` names one chat of
+    the session to continue instead. Returns (code, stdout, stderr, chat_action).
     """
+    if spec.chat and not spec.new_chat:
+        return _named_chat_dispatch(session_id, str(spec.chat).strip(), command, on_progress)
     skip: set = set()  # chats this call already found busy
     finish_waits = 0
     slot_waits = 0

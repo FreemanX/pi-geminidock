@@ -330,6 +330,21 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(chats), core.SESSION_CHAT_HISTORY)
         self.assertEqual(chats[0], f"conv-{core.SESSION_CHAT_HISTORY + 1}")
 
+    def test_a_named_chat_is_continued_instead_of_the_most_recent_one(self):
+        self._seed_chats(("conv-recent", 0), ("conv-named", 0))
+        self._write_conv_state("conv-named")
+        outcome = core.run(self._spec(session_id="s1", chat="conv-named"), timeout_min=15)
+        argv = self._argv()
+        self.assertEqual(argv[argv.index("--conv-id") + 1], "conv-named")
+        self.assertEqual(outcome.chat_action, "reused")
+
+    def test_edits_changes_the_brief_file_rule(self):
+        brief = core.build_brief(self._spec(edits=True))
+        self.assertIn(core.FILE_RULE_EDITS, brief)
+        self.assertNotIn(core.FILE_RULE_READ_ONLY, brief)
+        read_only = core.build_brief(self._spec())
+        self.assertIn(core.FILE_RULE_READ_ONLY, read_only)
+
     def test_no_session_uses_neither_chat_flag(self):
         outcome = core.run(self._spec(), timeout_min=15)
         argv = self._argv()

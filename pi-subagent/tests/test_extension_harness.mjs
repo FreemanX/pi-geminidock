@@ -93,9 +93,9 @@ console.log("\nSchema and registration:");
 check("gemini tool registered", Boolean(gemini));
 check("exposure is direct", gemini?.exposure === "direct", String(gemini?.exposure));
 check(
-	"exactly the five parameters from the design",
+	"exactly the seven parameters from the design",
 	JSON.stringify(Object.keys(gemini?.parameters.properties ?? {}).sort()) ===
-		JSON.stringify(["deliverable", "model", "new_chat", "paths", "task"]),
+		JSON.stringify(["chat", "deliverable", "edits", "model", "new_chat", "paths", "task"]),
 	Object.keys(gemini?.parameters.properties ?? {}).join(","),
 );
 check("task is required", JSON.stringify(gemini?.parameters.required ?? []) === JSON.stringify(["task"]));
@@ -180,6 +180,16 @@ async function scenarioMap() {
 	check("argv passes the pi session id", argv.includes("--session-id session-1"), argv);
 	check("no new_chat means no --new-chat flag", !argv.includes("--new-chat"), argv);
 	check("text names the chat and that it is new", result.content[0]?.text?.includes("chat c-1 (new chat for this session)"), result.content[0]?.text);
+
+	// chat and edits reach the CLI.
+	const named = await runTool({
+		mode: "done",
+		params: { task: "Continue the plan", chat: "sidebar.conversation.c_42", edits: true },
+		cwd: dir,
+		env: { FAKE_ARGV_LOG: argvLog },
+	});
+	check("chat is passed as --chat", named.argv.includes("--chat sidebar.conversation.c_42"), named.argv);
+	check("edits is passed as --edits", named.argv.includes("--edits"), named.argv);
 
 	// new_chat=true asks the CLI for a fresh chat.
 	const second = await runTool({

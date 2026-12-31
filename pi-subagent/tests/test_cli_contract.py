@@ -186,6 +186,17 @@ class CliContractTest(unittest.TestCase):
         chats = store["sessions"]["session-1"]["chats"]
         self.assertEqual(chats[0]["conv_id"], "conv-9")
 
+    def test_run_passes_chat_and_edits(self):
+        completed = self._run_cli(
+            "run", "--json", "--dir", str(self.project), "--task", "t",
+            "--session-id", "s1", "--chat", "conv-7", "--edits",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        argv = json.loads(self.record.read_text(encoding="utf-8"))
+        self.assertEqual(argv[argv.index("--conv-id") + 1], "conv-7")
+        brief = (self.project / ".gemini-task" / FAKE_TASK_ID / "brief.md").read_text(encoding="utf-8")
+        self.assertIn("You may change files in the project", brief)
+
     def test_run_forwards_paths_and_deliverable_into_the_brief(self):
         self._run_cli(
             "run",

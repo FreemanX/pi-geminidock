@@ -54,6 +54,8 @@ def cmd_run(args) -> int:
         model=args.model,
         session_id=args.session_id,
         new_chat=args.new_chat,
+        chat=args.chat,
+        edits=args.edits,
     )
     try:
         outcome = gemini_core.run(spec, timeout_min=args.timeout_min, on_progress=_emit_progress)
@@ -119,6 +121,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--model", default=None, help="default, or a Gemini model name")
     run_p.add_argument("--session-id", default="", help="the pi session id; one Gemini chat is kept per session")
     run_p.add_argument("--new-chat", action="store_true", help="open a new Gemini chat instead of continuing the session's chat")
+    run_p.add_argument("--chat", default="", help="continue this chat id (one of the session's chats) instead of the most recent free one")
+    run_p.add_argument("--edits", action="store_true", help="let Gemini change files in the project (default: leave them alone)")
     run_p.add_argument("--timeout-min", type=int, default=15, help="minutes to wait for DONE (default 15)")
     run_p.add_argument("--json", action="store_true", help="print the Outcome JSON object")
     run_p.set_defaults(func=cmd_run)

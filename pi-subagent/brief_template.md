@@ -4,8 +4,7 @@ A few ground rules, so this stays safe:
 
 - Stay inside <project_dir>, and keep to <paths>. If you need something outside
   those, tell me rather than going to read it.
-- Put anything you produce in this task's folder. Leave the project's own files
-  exactly as they are.
+- <file_rule>
 - If a step looks destructive or hard to undo, stop and tell me instead of doing it.
 
 <instructions>
