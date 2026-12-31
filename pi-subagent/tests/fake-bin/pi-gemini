@@ -45,7 +45,7 @@ JSON
 	exit 0
 	;;
 bg-slow)
-	printf '[gemini-app-run] task t-bg-1 dispatched to Gemini (conversation=c-bg-1)\n' >&2
+	printf '[gemini-app-run] task t-bg-1 dispatched to Gemini (conversation=c-bg-1, foreground 0.50s)\n' >&2
 	sleep "${FAKE_SLEEP:-0.4}"
 	cat <<JSON
 {"status":"done","task_id":"t-bg-1","conv_id":"c-bg-1","result_path":"${FAKE_RESULT_PATH:-/tmp/result.md}","result":"Status: ok\n## Result\nBackground done.","exit_code":0,"message":"background done","retryable":false,"chat_action":"new"}

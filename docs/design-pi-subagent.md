@@ -606,8 +606,7 @@ none exists in practice). Two modes cover both needs:
 
 **Measured baseline (at 5 parameters): the tool and `/gemini` added 321 prompt tokens** (3053
 with, 2732 without); the schema now has 8 parameters (`chat`, `edits`, `background` added).
-estimate. Recorded in
-the README. No `promptGuidelines`: the discipline lives in the skill (§10).
+Recorded in the README. No `promptGuidelines`: the discipline lives in the skill (§10).
 
 If the measurement is too high, the fallback is `deferred` exposure plus `tool_search`; that
 trades discoverability for context.

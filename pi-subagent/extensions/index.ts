@@ -97,6 +97,16 @@ interface RunContext {
 	deliverFollowUp: (formatted: FormattedOutcome) => void;
 }
 
+interface ProgressTracker {
+	onLine: (line: string) => void;
+	stop: () => void;
+}
+
+interface CliHandle {
+	result: Promise<CliResult>;
+	detachAbort: () => void;
+}
+
 const geminiParameters = Type.Object({
 	task: Type.String({
 		description: "The goal. A brief, not a one-line query: Gemini is an agent that plans and reads files.",
@@ -221,6 +231,61 @@ function bgDispatchWaitMs(): number {
 }
 
 /**
+ * Stream elapsed-time progress and sticky confirmation alerts through `onUpdate`.
+ * Calling `stop()` clears the timer and silences all subsequent updates permanently.
+ */
+function createProgressTracker(
+	startedAt: number,
+	onUpdate: AgentToolUpdateCallback<GeminiDetails> | undefined,
+	baseDetails: Partial<GeminiDetails> = {},
+): ProgressTracker {
+	const isAttentionLine = (text: string) => /needs[- ]attention|waiting for confirmation/i.test(text);
+	const clearsAttentionLine = (text: string) =>
+		/allowed tool|dispatched|complete|working|sent|still finishing/i.test(text);
+	let note = "";
+	let attentionNote = "";
+	let stopped = false;
+
+	const emit = (text: string, details: GeminiDetails) => {
+		if (stopped) return;
+		onUpdate?.({ content: [{ type: "text", text }], details });
+	};
+	const currentNote = () => attentionNote || note;
+
+	emit("gemini: dispatching", { status: "running", phase: "dispatching", ...baseDetails, elapsedMs: 0 });
+	const interval = setInterval(() => {
+		const elapsedMs = Date.now() - startedAt;
+		emit(progressText(elapsedMs, currentNote()), {
+			status: "running",
+			phase: "running",
+			...baseDetails,
+			elapsedMs,
+		});
+	}, PROGRESS_INTERVAL_MS);
+
+	return {
+		onLine(line: string) {
+			if (stopped) return;
+			const cleaned = line.replace(/^\[gemini-app-run\]\s*/, "");
+			note = cleaned;
+			if (isAttentionLine(cleaned)) attentionNote = cleaned;
+			else if (attentionNote && clearsAttentionLine(cleaned)) attentionNote = "";
+			const elapsedMs = Date.now() - startedAt;
+			emit(progressText(elapsedMs, currentNote()), {
+				status: "running",
+				phase: "running",
+				...baseDetails,
+				elapsedMs,
+			});
+		},
+		stop() {
+			stopped = true;
+			clearInterval(interval);
+		},
+	};
+}
+
+/**
  * Spawn the CLI, map its outcome, and return the model-facing result.
  *
  * `cwd` is the project directory handed to the CLI as `--dir`; it is also the
@@ -233,47 +298,23 @@ async function runGemini(
 	runCtx: RunContext,
 ): Promise<AgentToolResult<GeminiDetails>> {
 	const startedAt = Date.now();
-	const emit = (text: string, details: GeminiDetails) => {
-		onUpdate?.({ content: [{ type: "text", text }], details });
-	};
-
-	emit("gemini: dispatching", { status: "running", phase: "dispatching", elapsedMs: 0 });
-
-	// The last progress line from gemini-app-run, with a sticky confirmation warning
-	// so routine status lines do not overwrite a waiting-for-confirmation alert.
-	const isAttentionLine = (text: string) => /needs[- ]attention|waiting for confirmation/i.test(text);
-	const clearsAttentionLine = (text: string) =>
-		/allowed tool|dispatched|complete|working|sent|still finishing/i.test(text);
-	let note = "";
-	let attentionNote = "";
-	const currentNote = () => attentionNote || note;
-	const progress = setInterval(() => {
-		const elapsedMs = Date.now() - startedAt;
-		emit(progressText(elapsedMs, currentNote()), { status: "running", phase: "running", elapsedMs });
-	}, PROGRESS_INTERVAL_MS);
+	const tracker = createProgressTracker(startedAt, onUpdate);
 
 	let cli: CliResult;
 	try {
-		cli = await spawnCli(
+		const handle = startCli(
 			buildArgs(params, runCtx.cwd, runCtx.sessionId),
 			runCtx.cwd,
 			signal,
 			runCtx.activeKillHandlers,
-			(line) => {
-				const cleaned = line.replace(/^\[gemini-app-run\]\s*/, "");
-				note = cleaned;
-				if (isAttentionLine(cleaned)) attentionNote = cleaned;
-				else if (attentionNote && clearsAttentionLine(cleaned)) attentionNote = "";
-				const elapsedMs = Date.now() - startedAt;
-				emit(progressText(elapsedMs, currentNote()), { status: "running", phase: "running", elapsedMs });
-			},
+			{ onStderrLine: (line) => tracker.onLine(line) },
 		);
+		cli = await handle.result;
 	} finally {
-		clearInterval(progress);
+		tracker.stop();
 	}
 
-	const formatted = formatCliOutcome(cli, Date.now() - startedAt);
-	return toToolResult(formatted);
+	return toToolResult(formatCliOutcome(cli, Date.now() - startedAt));
 }
 
 /**
@@ -298,44 +339,13 @@ function runGeminiBackground(
 	return new Promise((resolve) => {
 		let resolved = false;
 		let handedOff = false;
-		let exited = false;
-		let aborted = false;
-		let updatesStopped = false;
-		let killTimer: ReturnType<typeof setTimeout> | undefined;
+		let abortedPreHandoff = false;
 		let probeTimer: ReturnType<typeof setTimeout> | undefined;
-		let stdout = "";
-		let stderr = "";
-		let stderrPending = "";
 		let dispatchedTaskId = "";
 		let dispatchedConvId = "";
+		let cliHandle: CliHandle | undefined;
 
-		const emit = (text: string, details: GeminiDetails) => {
-			if (updatesStopped) return;
-			onUpdate?.({ content: [{ type: "text", text }], details });
-		};
-
-		const isAttentionLine = (text: string) => /needs[- ]attention|waiting for confirmation/i.test(text);
-		const clearsAttentionLine = (text: string) =>
-			/allowed tool|dispatched|complete|working|sent|still finishing/i.test(text);
-		let note = "";
-		let attentionNote = "";
-		const currentNote = () => attentionNote || note;
-
-		emit("gemini: dispatching", { status: "running", phase: "dispatching", background: true, elapsedMs: 0 });
-		const progress = setInterval(() => {
-			const elapsedMs = Date.now() - startedAt;
-			emit(progressText(elapsedMs, currentNote()), {
-				status: "running",
-				phase: "running",
-				background: true,
-				elapsedMs,
-			});
-		}, PROGRESS_INTERVAL_MS);
-
-		const stopUpdates = () => {
-			updatesStopped = true;
-			clearInterval(progress);
-		};
+		const tracker = createProgressTracker(startedAt, onUpdate, { background: true });
 
 		const resolveOnce = (result: AgentToolResult<GeminiDetails>) => {
 			if (resolved) return;
@@ -343,44 +353,12 @@ function runGeminiBackground(
 			resolve(result);
 		};
 
-		let child: ChildProcess;
-		try {
-			child = spawn(CLI_BIN, args, {
-				cwd: runCtx.cwd,
-				shell: false,
-				detached: true,
-				stdio: ["ignore", "pipe", "pipe"],
-			});
-		} catch (error) {
-			stopUpdates();
-			const formatted = formatCliOutcome(
-				{ code: null, stdout, stderr, aborted, spawnError: toError(error) },
-				Date.now() - startedAt,
-				{ background: true },
-			);
-			resolveOnce(toToolResult(formatted));
-			return;
-		}
-
-		const killGroup: KillHandler = (sig: NodeJS.Signals) => killProcessGroup(child, sig);
-
-		const abortProcess = () => {
-			if (handedOff || exited) return;
-			aborted = true;
-			if (probeTimer) clearTimeout(probeTimer);
-			stopUpdates();
-			killGroup("SIGTERM");
-			killTimer = setTimeout(() => {
-				if (!exited) killGroup("SIGKILL");
-			}, KILL_GRACE_MS);
-		};
-
 		const handoff = () => {
-			if (handedOff || resolved || aborted) return;
+			if (handedOff || resolved || abortedPreHandoff) return;
 			handedOff = true;
 			if (probeTimer) clearTimeout(probeTimer);
-			stopUpdates();
-			signal?.removeEventListener("abort", abortProcess);
+			tracker.stop();
+			cliHandle?.detachAbort();
 
 			const elapsedMs = Date.now() - startedAt;
 			const details: GeminiDetails = {
@@ -415,42 +393,38 @@ function runGeminiBackground(
 			});
 		};
 
-		const onStderrLine = (line: string) => {
-			const taskMatch = DISPATCH_TASK_RE.exec(line);
-			if (taskMatch && !dispatchedTaskId) dispatchedTaskId = taskMatch[1];
-			const convMatch = DISPATCH_CONV_RE.exec(line);
-			if (convMatch && !dispatchedConvId) dispatchedConvId = convMatch[1];
+		cliHandle = startCli(args, runCtx.cwd, signal, runCtx.activeKillHandlers, {
+			onStderrLine(line, { fromClose }) {
+				const taskMatch = DISPATCH_TASK_RE.exec(line);
+				if (taskMatch && !dispatchedTaskId) dispatchedTaskId = taskMatch[1];
+				const convMatch = DISPATCH_CONV_RE.exec(line);
+				if (convMatch && !dispatchedConvId) dispatchedConvId = convMatch[1];
 
-			if (!handedOff && taskMatch) {
-				handoff();
-				return;
-			}
-			if (updatesStopped) return;
+				// A trailing unterminated dispatch line flushed on `close` must not
+				// trigger a spurious handoff + follow-up when the CLI is already done.
+				if (fromClose) return;
+				if (!handedOff && taskMatch) {
+					handoff();
+					return;
+				}
+				if (!handedOff) tracker.onLine(line);
+			},
+			onAbort() {
+				abortedPreHandoff = true;
+				if (probeTimer) clearTimeout(probeTimer);
+				tracker.stop();
+			},
+		});
 
-			const cleaned = line.replace(/^\[gemini-app-run\]\s*/, "");
-			note = cleaned;
-			if (isAttentionLine(cleaned)) attentionNote = cleaned;
-			else if (attentionNote && clearsAttentionLine(cleaned)) attentionNote = "";
-			const elapsedMs = Date.now() - startedAt;
-			emit(progressText(elapsedMs, currentNote()), {
-				status: "running",
-				phase: "running",
-				background: true,
-				elapsedMs,
-			});
-		};
+		if (!abortedPreHandoff) {
+			probeTimer = setTimeout(() => handoff(), waitMs);
+		}
 
-		let completed = false;
-		const finishChild = (cli: CliResult) => {
-			if (completed) return;
-			completed = true;
-			if (killTimer) clearTimeout(killTimer);
+		cliHandle.result.then((cli) => {
 			if (probeTimer) clearTimeout(probeTimer);
-			stopUpdates();
-			signal?.removeEventListener("abort", abortProcess);
-			runCtx.activeKillHandlers.delete(killGroup);
-
+			tracker.stop();
 			const elapsedMs = Date.now() - startedAt;
+
 			if (!handedOff) {
 				const formatted = formatCliOutcome(cli, elapsedMs, {
 					background: true,
@@ -475,43 +449,7 @@ function runGeminiBackground(
 			} catch {
 				// Never let late background delivery crash pi.
 			}
-		};
-
-		runCtx.activeKillHandlers.add(killGroup);
-
-		child.stdout?.on("data", (data: Buffer) => {
-			stdout += data.toString();
 		});
-		child.stderr?.on("data", (data: Buffer) => {
-			const text = data.toString();
-			stderr += text;
-			stderrPending += text;
-			const lines = stderrPending.split(/\r?\n/);
-			stderrPending = lines.pop() ?? "";
-			for (const line of lines) {
-				const trimmed = line.trim();
-				if (trimmed) onStderrLine(trimmed);
-			}
-		});
-		child.on("exit", () => {
-			exited = true;
-		});
-		child.on("close", (code) => {
-			const tail = stderrPending.trim();
-			stderrPending = "";
-			if (tail) onStderrLine(tail);
-			finishChild({ code, stdout, stderr, aborted });
-		});
-		child.on("error", (error) => {
-			finishChild({ code: null, stdout, stderr, aborted, spawnError: toError(error) });
-		});
-
-		probeTimer = setTimeout(() => handoff(), waitMs);
-
-		if (signal) {
-			if (signal.aborted) abortProcess();
-			else signal.addEventListener("abort", abortProcess, { once: true });
-		}
 	});
 }
 
@@ -611,22 +549,29 @@ function killProcessGroup(child: ChildProcess, sig: NodeJS.Signals): void {
 }
 
 /**
- * Run the CLI in its own process group and resolve when it closes.
+ * Run the CLI in its own process group and return a handle with its completion
+ * promise and an `detachAbort` hook for background handoff.
  *
  * The group (`detached: true`, then `kill(-pid)`) is what makes abort reliable:
  * the CLI's own children die with it. A CLI that traps SIGTERM gets SIGKILL
  * after a short grace period, so abort never returns with a process still up.
  */
-function spawnCli(
+function startCli(
 	args: string[],
 	cwd: string,
 	signal: AbortSignal | undefined,
 	activeKillHandlers: Set<KillHandler>,
-	onStderrLine?: (line: string) => void,
-): Promise<CliResult> {
-	return new Promise((resolve) => {
+	options?: {
+		onStderrLine?: (line: string, meta: { fromClose: boolean }) => void;
+		onAbort?: () => void;
+	},
+): CliHandle {
+	let detachAbort = () => {};
+
+	const result = new Promise<CliResult>((resolve) => {
 		let settled = false;
 		let exited = false;
+		let abortDetached = false;
 		let killTimer: ReturnType<typeof setTimeout> | undefined;
 		let stdout = "";
 		let stderr = "";
@@ -648,22 +593,28 @@ function spawnCli(
 
 		const killGroup: KillHandler = (sig: NodeJS.Signals) => killProcessGroup(child, sig);
 
-		const finish = (result: CliResult) => {
+		const abortProcess = () => {
+			if (settled || exited || abortDetached) return;
+			aborted = true;
+			options?.onAbort?.();
+			killGroup("SIGTERM");
+			killTimer = setTimeout(() => {
+				if (!settled && !exited) killGroup("SIGKILL");
+			}, KILL_GRACE_MS);
+		};
+
+		detachAbort = () => {
+			abortDetached = true;
+			signal?.removeEventListener("abort", abortProcess);
+		};
+
+		const finish = (cliResult: CliResult) => {
 			if (settled) return;
 			settled = true;
 			if (killTimer) clearTimeout(killTimer);
 			signal?.removeEventListener("abort", abortProcess);
 			activeKillHandlers.delete(killGroup);
-			resolve(result);
-		};
-
-		const abortProcess = () => {
-			if (settled || exited) return;
-			aborted = true;
-			killGroup("SIGTERM");
-			killTimer = setTimeout(() => {
-				if (!settled && !exited) killGroup("SIGKILL");
-			}, KILL_GRACE_MS);
+			resolve(cliResult);
 		};
 
 		activeKillHandlers.add(killGroup);
@@ -674,23 +625,23 @@ function spawnCli(
 		child.stderr?.on("data", (data: Buffer) => {
 			const text = data.toString();
 			stderr += text;
-			if (!onStderrLine) return;
+			if (!options?.onStderrLine) return;
 			stderrPending += text;
 			const lines = stderrPending.split(/\r?\n/);
 			stderrPending = lines.pop() ?? "";
 			for (const line of lines) {
 				const trimmed = line.trim();
-				if (trimmed) onStderrLine(trimmed);
+				if (trimmed) options.onStderrLine(trimmed, { fromClose: false });
 			}
 		});
 		child.on("exit", () => {
 			exited = true;
 		});
 		child.on("close", (code) => {
-			if (onStderrLine) {
+			if (options?.onStderrLine) {
 				const tail = stderrPending.trim();
 				stderrPending = "";
-				if (tail) onStderrLine(tail);
+				if (tail) options.onStderrLine(tail, { fromClose: true });
 			}
 			finish({ code, stdout, stderr, aborted });
 		});
@@ -700,6 +651,8 @@ function spawnCli(
 		if (signal.aborted) abortProcess();
 		else signal.addEventListener("abort", abortProcess, { once: true });
 	});
+
+	return { result, detachAbort };
 }
 
 /** Parse the single `Outcome` JSON object the CLI prints, tolerating a trailing line. */
