@@ -876,6 +876,20 @@ def backup_composer_draft(draft_text: str) -> Path | None:
         return None
 
 
+def _step_timing_note(resp: dict) -> str:
+    """', steps: new_chat_ms=..., ...' from the helper's step timings, or ''."""
+    timings = resp.get("step_timings_ms")
+    if not isinstance(timings, dict) or not timings:
+        return ""
+    parts = []
+    for key, value in timings.items():
+        try:
+            parts.append(f"{key}={float(value):.0f}ms")
+        except (TypeError, ValueError):
+            continue
+    return f", steps: {', '.join(parts)}" if parts else ""
+
+
 def maybe_auto_restart_gemini_app_locked(
     pool: dict,
     *,
@@ -2963,7 +2977,7 @@ def cmd_run(args) -> int:
         restore_note = f", desktop restore={desktop_restored} (prev={gemini_prev_state or 'unknown'}, steps={steps_str}, time={rsec_str})"
     eprint(
         f"[gemini-app-run] task {task_id} dispatched in the background (mode={dispatch_mode}, mount={folder_mode} -> {actual_mount}"
-        f"{conv_note}, foreground {fg_sec:.2f}s{skip_note}{restore_note}), waiting for DONE as the last line of {result_path} (timeout {args.timeout} minutes)..."
+        f"{conv_note}, foreground {fg_sec:.2f}s{skip_note}{restore_note}{_step_timing_note(resp)}), waiting for DONE as the last line of {result_path} (timeout {args.timeout} minutes)..."
     )
 
     backup_check_sec = get_backup_check_interval_sec()

@@ -3463,6 +3463,7 @@ if cmd == "dispatch" {
         dispatchMode = "reuse"
     } else if allowFolderMenu {
         // Only with an explicit --allow-folder-menu does it start a new chat and build a slot via the folder menu; it snapshots the desktop first and restores it right after the menu finishes (interruption < 1s)
+        let tMenu0 = CFAbsoluteTimeGetCurrent()
         let beforeIds = Set(listSidebarConversations(mw).map { $0.id })
         let snapshot = captureDesktopSnapshot(app: app, axApp: axApp, mw: mw)
         var restoreOutcome: (restored: Bool, steps: [String], elapsedSec: Double)? = nil
@@ -3472,6 +3473,7 @@ if cmd == "dispatch" {
             restoreOutcome = r
             return r
         }
+        let tStart0 = CFAbsoluteTimeGetCurrent()
         guard startNewTask(axApp, mw) else {
             let r = ensureRestored()
             emitAndExit(JSONResult(
@@ -3485,9 +3487,12 @@ if cmd == "dispatch" {
                 restore_sec: r.elapsedSec
             ))
         }
+        let tStartDone = CFAbsoluteTimeGetCurrent()
         let conn = connectFolderViaMenu(axApp, targetDir: absDir, preferredMountDir: resolvedMount)
+        let tMenuDone = CFAbsoluteTimeGetCurrent()
         // Restore the desktop right after the folder-menu selection, then write and send the prompt in the background, minimizing window/focus interruption
         let r = ensureRestored()
+        let tRestored = CFAbsoluteTimeGetCurrent()
         if !conn.ok {
             emitAndExit(JSONResult(
                 ok: false,
@@ -3507,6 +3512,7 @@ if cmd == "dispatch" {
         folderMode = conn.mode
         dispatchMode = "new_menu"
         let sent = inputAndSendPromptBackground(axApp, prompt: prompt, skipPostWait: skipPostWait)
+        let tSent = CFAbsoluteTimeGetCurrent()
         if !sent.ok {
             emitAndExit(JSONResult(
                 ok: false,
@@ -3534,6 +3540,7 @@ if cmd == "dispatch" {
             }
             return false
         }
+        let tCid = CFAbsoluteTimeGetCurrent()
         let title = getMainWindow(axApp).map { axString($0, kAXTitleAttribute) } ?? ""
         emitAndExit(JSONResult(
             ok: true,
@@ -3551,7 +3558,15 @@ if cmd == "dispatch" {
             desktop_restored: r.restored,
             gemini_prev_state: snapshot.geminiPrevState,
             restore_steps: r.steps,
-            restore_sec: r.elapsedSec
+            restore_sec: r.elapsedSec,
+            step_timings_ms: [
+                "new_chat_ms": round((tMenuDone - tMenu0) * 10000.0) / 10.0,
+                "start_task_ms": round((tStartDone - tStart0) * 10000.0) / 10.0,
+                "folder_menu_ms": round((tMenuDone - tStartDone) * 10000.0) / 10.0,
+                "restore_ms": round((tRestored - tMenuDone) * 10000.0) / 10.0,
+                "send_ms": round((tSent - tRestored) * 10000.0) / 10.0,
+                "conv_id_ms": round((tCid - tSent) * 10000.0) / 10.0,
+            ]
         ))
     } else {
         // Set pool_all_busy=true only when registered slots for the target directory are truly busy, so unrelated conversations or bad slots do not make the caller rescan in a loop
