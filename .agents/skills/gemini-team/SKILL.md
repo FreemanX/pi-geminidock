@@ -59,12 +59,12 @@ have passed. At five, stop and report the open findings to the user.
 ### 3. Let the coder build
 
 Send the signed-off plan to the coder chat with `edits: true` and `new_chat: true` on its first
-call. The coder changes files in the project, keeps the change minimal, and does not commit. Ask
-for a short summary of what changed and which files.
+call. The coder changes files in the project, keeps the change minimal, and commits its work on
+the branch; it does not push. Ask for a short summary of what changed and which files.
 
 ### 4. Grill the code
 
-Collect the diff with `git diff` and `git status --short` (new files do not appear in
+Collect the diff with `git diff main...HEAD` and `git status --short` (new files do not appear in
 `git diff`), and send it with the signed-off plan to the reviewer with `chat: <reviewer id>`. The reviewer
 checks two axes: standards (the repository's documented conventions and the code-smell baseline)
 and spec (the diff does what the plan asked, nothing more). Findings come back numbered with
@@ -83,20 +83,24 @@ tester with `chat: <tester id>`, and repeat, at most five fix rounds. A fix that
 behaviour goes back to the reviewer first. At five rounds, stop and report the failing
 requirements to the user.
 
-### 6. Finish
+### 6. Finish through a pull request
 
-When the reviewer has signed off and the tester reports every requirement passed, read the diff
-with `git diff`, commit it on the branch (`git add <files>` then `git commit -m "<type>: <what
-changed>"`), and report to the user in this shape:
+Commits are free: the coder commits as it works. The finished branch goes through a pull
+request and is squash-merged.
+
+When the reviewer has signed off and the tester reports every requirement passed, push the
+branch (`git push -u origin <branch>`), open a pull request to `main` (`gh pr create --base main
+--head <branch> --title ... --body ...`), and squash-merge it (`gh pr merge --squash
+--delete-branch`). Report to the user in this shape:
 
 - the plan in one paragraph;
 - the review rounds: how many for the plan and for the code, and what the last one changed;
 - the tests the tester ran and their result;
-- the commit hash and the files it touches.
+- the pull request number and the squash commit.
 
 ```
 Report: <one paragraph>. Plan review: 2 rounds, the last added a rollback case.
-Code review: 1 round, sign-off. Tests: 6 requirements, all passed. Commit abc1234, 3 files.
+Code review: 1 round, sign-off. Tests: 6 requirements, all passed. PR #12, squash commit abc1234.
 ```
 
 ## Examples
@@ -156,7 +160,9 @@ gemini(task: "Write end-to-end tests for the chats subcommand from these require
   instead of looping.
 - Each role is a Gemini chat, not a separate agent: the orchestrator relays every message.
 - Gemini is not sandboxed: the coder can change any file the linked folder reaches, so the
-  orchestrator reads the diff before committing.
+  orchestrator reads the diff before the pull request is merged.
+- The coder commits on the branch as it works; the branch is squash-merged through a pull
+  request, so the history on main stays one commit per change.
 - Opening a new chat takes a few seconds and briefly takes focus (the folder menu).
 - A confirmation card from Gemini pauses the role until the user answers it in the app.
 
