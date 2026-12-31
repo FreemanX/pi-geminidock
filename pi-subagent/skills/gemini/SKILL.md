@@ -1,6 +1,6 @@
 ---
 name: gemini
-description: Use when a task can run unattended in the local Gemini.app agent - research, writing, documents, images, Google Workspace, shell, or scoped edits (with edits: true). Do NOT use for quick inline edits or git commits.
+description: "Use when a task can run unattended in the local Gemini.app agent - research, writing, documents, images, Google Workspace, shell, or scoped edits. Do NOT use for quick inline edits or commits."
 metadata:
   author: FreemanX
   tags: [gemini, delegation, research, writing, images]
