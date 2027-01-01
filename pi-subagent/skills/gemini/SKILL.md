@@ -120,6 +120,18 @@ Gemini may commit on the branch, and it never pushes. Task output lands under
 `<project>/.gemini-task/<task_id>/`, git-excluded before dispatch. Ask the user before handing
 Gemini destructive or irreversible actions (deleting files, sending messages, spending money).
 
+### When Gemini is blocked
+
+Gemini's environment may not provide every command, CLI or permission. When its result asks
+for a command to be run, or reports a hard blocker (missing permission, missing tool, locked
+file):
+
+- A requested command: check what it does, run it yourself when it is safe, and continue the
+  same chat with `chat` plus the command's output or exit status. Ask the user first if the
+  command is destructive or beyond what they asked.
+- A blocker the user owns: tell the user which permission or tool is missing and why it is
+  needed.
+
 ### Model choice
 
 Set `model` to pick a Gemini model; omit it (or pass default) for the app default or current UI
@@ -191,7 +203,8 @@ model: Neon
 - Model names are not discoverable; an unknown name fails with the switchable list.
 - Local shell commands needing the network are blocked without approval; web search is not.
 - Gemini is not sandboxed: the linked folder grant is often a parent, and shell access follows
-  the user's permissions.
+  the user's permissions. Its environment may still lack a command or a permission: it returns
+  the command or blocker to you, and you run the command and send the output back with `chat`.
 - pi sessions do not share chats: each new pi session starts with a new Gemini chat.
 
 ## Troubleshooting
@@ -207,4 +220,6 @@ model: Neon
   surface it in the progress line; background calls stay quiet until exit 17 (blocked) arrives
   as a follow-up. Ask the user to click Allow in Gemini.app.
 - **Unknown model name**: the message lists switchable models; pass one as `model`.
+- **Gemini returned a command or a hard blocker**: run the command after a safety check and
+  continue the chat with its output; a permission or tool the user must grant goes to the user.
 - **The skill is not loaded**: force it with `/skill:gemini <task>`.
