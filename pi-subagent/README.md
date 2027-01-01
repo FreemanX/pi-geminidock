@@ -6,6 +6,8 @@ generative work without any change to the workflow harness.
 
 - **Tool** `gemini` - one call in, one result out.
 - **Command** `/gemini` - send a task to Gemini by hand; loads the skill first.
+- **Command** `/gemini-team` - run a task through the gemini-team workflow; loads the team
+  skill and states that the user asked for the team.
 - **Skill** `gemini` - when to use the tool, when not, and its limits.
 - **Skill** `gemini-team` - the orchestration skill: the pi agent runs a request through a
   team of Gemini roles (consultant, executor, challenger, verifier). The role prompts live in
@@ -23,7 +25,7 @@ install each target.
 |---|---|
 | `~/.local/share/geminidock/pi-subagent/` | A copy of this directory: the core, the `pi-gemini` CLI and the brief template. |
 | `~/.local/bin/pi-gemini` | A symlink into the installed copy. |
-| `~/.pi/agent/extensions/gemini-dock` | The extension that registers the `gemini` tool and `/gemini`. |
+| `~/.pi/agent/extensions/gemini-dock` | The extension that registers the `gemini` tool, `/gemini` and `/gemini-team`. |
 | `~/.pi/agent/skills/gemini/SKILL.md` | The skill, in pi's own user skills directory. The main session and every workflow child discover it here. |
 | `~/.pi/agent/skills/gemini-team/` | The team skill and its four role prompt files (`roles/*.md`). Any pi session discovers it here. |
 | `~/.pi/agent/subagents/gemini.md` | The role for workflow children. |
@@ -135,7 +137,9 @@ app just because it has been open for a long time. Slow-app recovery stays on. S
 ## Team skill
 
 `gemini-team` is a general-purpose orchestration skill for the pi agent, not tied to this
-repository. It tells pi how to run a request through up to four Gemini chats: a **consultant**
+repository. The user runs `/gemini-team <task>` to start it; the command loads the skill and
+tells the agent the user deliberately asked for the team workflow. The skill can also be
+loaded on its own with `/skill:gemini-team` or by the model when a task fits. It tells pi how to run a request through up to four Gemini chats: a **consultant**
 (research, designs, plans), an **executor** (builds the deliverable), a **challenger** (grills
 plans and reviews deliverables) and a **verifier** (checks the deliverable against the
 specification). The skill also ships the four role prompts; pi reads the prompt for a role and

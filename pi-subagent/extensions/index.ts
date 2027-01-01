@@ -1,5 +1,5 @@
 /**
- * GeminiDock extension for pi: the `gemini` tool and the `/gemini` command.
+ * GeminiDock extension for pi: the `gemini` tool, `/gemini` and `/gemini-team`.
  *
  * The tool spawns the `pi-gemini` CLI, which prints one JSON `Outcome` on stdout
  * (design section 3.2). The extension maps that outcome to the model-facing tool
@@ -212,6 +212,23 @@ export default function geminiExtension(pi: ExtensionAPI) {
 			// context: the agent reads the discipline before it writes the brief.
 			pi.sendUserMessage(
 				`/skill:gemini Use the gemini tool to delegate this task to the local Gemini agent:\n\n${task}`,
+				{ expandPromptTemplates: true },
+			);
+		},
+	});
+
+	pi.registerCommand("gemini-team", {
+		description: "Run a task through the gemini-team workflow (consultant, executor, challenger, verifier)",
+		handler: async (args, ctx) => {
+			const task = args.trim();
+			if (!task) {
+				ctx.ui.notify("Usage: /gemini-team <task>", "error");
+				return;
+			}
+			// Load the team skill and state the user's intent explicitly: the skill body
+			// alone reads as reference material and the agent would do the work itself.
+			pi.sendUserMessage(
+				`/skill:gemini-team The user deliberately invoked /gemini-team for this job: use the gemini-team workflow for the request below instead of doing the work yourself. Read the role files and the gemini skill first, then dispatch the first role.\n\n${task}`,
 				{ expandPromptTemplates: true },
 			);
 		},

@@ -105,7 +105,7 @@ CLI. The CLI is called by the pi extension's tool. Nothing else duplicates that 
 | `gemini_core.py` | brief, dispatch, parse, classify, model, isolation | `pi-subagent/` |
 | `pi-gemini` | CLI wrapper; `run --json`, `isolate`, `status` | `pi-subagent/` |
 | `brief_template.md` | the brief text, single source | `pi-subagent/` |
-| `gemini-dock` extension | registers the `gemini` tool and `/gemini` | `pi-subagent/extensions/` |
+| `gemini-dock` extension | registers the `gemini` tool, `/gemini` and `/gemini-team` | `pi-subagent/extensions/` |
 | `gemini` skill | the discipline: when to use, when not, limits | `pi-subagent/skills/gemini/` (installed to `~/.pi/agent/skills/gemini/`) |
 | `gemini-team` skill | general orchestration skill: pi drives four Gemini roles; role prompts in `roles/` | `pi-subagent/skills/gemini-team/` (installed to `~/.pi/agent/skills/gemini-team/`) |
 | `gemini` role | gives a workflow child the tool | `<agentDir>/subagents/` |
@@ -253,6 +253,11 @@ and `background` switches from blocking progress streaming to non-blocking follo
 them is a directory: the project is `ctx.cwd`, which is also the folder whose link
 confines Gemini's filesystem access. A caller that needs a different project must be running
 there. Adding `dir` later is a schema change, so it is deliberately not there now.
+
+**`/gemini-team` forwards a user turn too.** The `gemini-team` skill (`pi-subagent/skills/gemini-team/`)
+is an orchestration skill; the command sends `/skill:gemini-team` with prompt expansion and
+states that the user deliberately asked for the team workflow. The role prompts live in
+`roles/` beside the skill; the pi agent forwards them to Gemini in the task prompt.
 
 **`/gemini` forwards a user turn.** A command handler has no tool context and no abort
 signal, so `/gemini <task>` sends a user message telling the agent to call the tool. The

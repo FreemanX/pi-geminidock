@@ -11,6 +11,12 @@ metadata:
 **For the pi agent only.** The four roles are Gemini chats that pi drives; Gemini does not run
 this skill.
 
+## When this skill is loaded
+
+The user asked for the gemini-team workflow (often by invoking `/gemini-team`). This request
+is the team's work: do not do it yourself, and do not switch to another delegation such as
+`workflow_bg`. Read the role files and the `gemini` skill, then dispatch the first role.
+
 ## Purpose
 
 Run a request through a team of local Gemini.app agents instead of one: a consultant designs
