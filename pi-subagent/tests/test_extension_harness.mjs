@@ -145,6 +145,25 @@ if (command) {
 	check("the skill command is expanded", sentOptions[0]?.expandPromptTemplates === true, JSON.stringify(sentOptions[0]));
 }
 
+const teamCommand = registered.commands.find((entry) => entry.name === "gemini-team");
+check("/gemini-team command registered", Boolean(teamCommand));
+
+console.log("\n/gemini-team command behaviour:");
+if (teamCommand) {
+	const commandCtx = { ui: { notify: (message) => notices.push(message) } };
+	notices.length = 0;
+	sent.length = 0;
+	sentOptions.length = 0;
+	await teamCommand.options.handler("", commandCtx);
+	check("empty args show usage", notices.length === 1 && /Usage/.test(notices[0]), notices.join("|"));
+	await teamCommand.options.handler("build the feature", commandCtx);
+	check("args are forwarded to a user turn", sent.length === 1 && sent[0].includes("build the feature"), sent[0]);
+	check("the forwarded turn loads the team skill", sent[0].startsWith("/skill:gemini-team "), sent[0]);
+	check("the forwarded turn states the user asked for the team", sent[0].includes("deliberately invoked /gemini-team"), sent[0]);
+	check("the forwarded turn says not to do the work itself", sent[0].includes("instead of doing the work yourself"), sent[0]);
+	check("the team skill command is expanded", sentOptions[0]?.expandPromptTemplates === true, JSON.stringify(sentOptions[0]));
+}
+
 function makeCtx(cwd, sessionIdOrGetter = "session-1") {
 	const getSessionId =
 		typeof sessionIdOrGetter === "function" ? sessionIdOrGetter : () => sessionIdOrGetter;

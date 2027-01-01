@@ -217,6 +217,23 @@ export default function geminiExtension(pi: ExtensionAPI) {
 		},
 	});
 
+	pi.registerCommand("gemini-team", {
+		description: "Run a task through the gemini-team workflow (consultant, executor, challenger, verifier)",
+		handler: async (args, ctx) => {
+			const task = args.trim();
+			if (!task) {
+				ctx.ui.notify("Usage: /gemini-team <task>", "error");
+				return;
+			}
+			// Load the team skill and state the user's intent explicitly: the skill body
+			// alone reads as reference material and the agent would do the work itself.
+			pi.sendUserMessage(
+				`/skill:gemini-team The user deliberately invoked /gemini-team for this job: use the gemini-team workflow for the request below instead of doing the work yourself. Read the role files and the gemini skill first, then dispatch the first role.\n\n${task}`,
+				{ expandPromptTemplates: true },
+			);
+		},
+	});
+
 	pi.on("session_shutdown", () => {
 		sessionShuttingDown = true;
 		for (const kill of activeKillHandlers) kill("SIGKILL");

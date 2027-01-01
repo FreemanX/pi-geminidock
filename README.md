@@ -41,6 +41,9 @@ pi can now delegate work to Gemini through a tool, the same way it calls `bash` 
 - **`/gemini <task>`** — a slash command for handing a task over by hand. It expands
   `/skill:gemini` into the turn, so the skill body is in context before the agent writes the
   brief.
+- **`/gemini-team <task>`** — a slash command for running a task through the `gemini-team`
+  workflow. It expands `/skill:gemini-team` and states that the user deliberately asked for
+  the team, so the agent orchestrates instead of doing the work itself.
 - **The `gemini` skill** — carries the routing discipline: when to delegate, when to keep the
   work on pi, the session-chat rules, the read-only-by-default boundary, exit codes and limits. Its
   body is read on demand, so it costs only its frontmatter.

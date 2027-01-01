@@ -254,6 +254,11 @@ them is a directory: the project is `ctx.cwd`, which is also the folder whose li
 confines Gemini's filesystem access. A caller that needs a different project must be running
 there. Adding `dir` later is a schema change, so it is deliberately not there now.
 
+**`/gemini-team` forwards a user turn too.** The `gemini-team` skill (`pi-subagent/skills/gemini-team/`)
+is an orchestration skill; the command sends `/skill:gemini-team` with prompt expansion and
+states that the user deliberately asked for the team workflow. The role prompts live in
+`roles/` beside the skill; the pi agent forwards them to Gemini in the task prompt.
+
 **`/gemini` forwards a user turn.** A command handler has no tool context and no abort
 signal, so `/gemini <task>` sends a user message telling the agent to call the tool. The
 agent writes the brief, and the call keeps the tool's progress and abort behaviour. Calling
