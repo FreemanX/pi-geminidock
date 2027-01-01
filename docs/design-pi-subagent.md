@@ -107,6 +107,7 @@ CLI. The CLI is called by the pi extension's tool. Nothing else duplicates that 
 | `brief_template.md` | the brief text, single source | `pi-subagent/` |
 | `gemini-dock` extension | registers the `gemini` tool and `/gemini` | `pi-subagent/extensions/` |
 | `gemini` skill | the discipline: when to use, when not, limits | `pi-subagent/skills/gemini/` (installed to `~/.pi/agent/skills/gemini/`) |
+| `gemini-team` skill | general orchestration skill: pi drives four Gemini roles; role prompts in `roles/` | `pi-subagent/skills/gemini-team/` (installed to `~/.pi/agent/skills/gemini-team/`) |
 | `gemini` role | gives a workflow child the tool | `<agentDir>/subagents/` |
 
 ### 2.2 Why the seams are here
@@ -670,6 +671,13 @@ pi-subagent/
   skills/
     gemini/
       SKILL.md                   the skill source (installed to ~/.pi/agent/skills/gemini/)
+    gemini-team/
+      SKILL.md                   the orchestration skill (installed to ~/.pi/agent/skills/gemini-team/)
+      roles/
+        consultant.md            role prompts forwarded to Gemini as user prompts
+        executor.md
+        challenger.md
+        verifier.md
   README.md                      install, usage, the security caveat, pool provisioning
   tests/
     fake-bin/pi-gemini           fake CLI for extension harness tests
@@ -681,6 +689,7 @@ pi-subagent/
     test_extension_harness.mjs   extension mapping, background handoff, drift guard, skill frontmatter
 
 ~/.pi/agent/skills/gemini/SKILL.md  installed skill (discovered by main session AND children)
+~/.pi/agent/skills/gemini-team/     installed team skill and role prompts (any pi session)
 <agentDir>/subagents/gemini.md      installed role (workflow children)
 ```
 

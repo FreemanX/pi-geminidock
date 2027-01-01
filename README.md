@@ -46,6 +46,11 @@ pi can now delegate work to Gemini through a tool, the same way it calls `bash` 
   body is read on demand, so it costs only its frontmatter.
 - **The `gemini` role** — gives a `workflow_bg` child the tool, so a workflow step can delegate
   to Gemini with no harness change.
+- **The `gemini-team` skill** — a general-purpose orchestration skill for the pi agent: pi runs a
+  request through up to four Gemini chats — consultant (designs and plans), executor (builds the
+  deliverable), challenger (grills plans, reviews deliverables) and verifier (checks the
+  deliverable against the specification). The four role prompts ship in
+  `pi-subagent/skills/gemini-team/roles/` and are forwarded to Gemini in the task prompt.
 - **`pi-gemini`** — the CLI wrapper (`run` / `isolate` / `status`) over `gemini_core.py`.
 - **`gemini_core.py`** — brief assembly, dispatch, exit-code mapping, model selection, the
   atomic `.gemini-task/` isolation hook, and the session-chat store.
@@ -134,11 +139,12 @@ to return right after dispatch and receive the outcome later as a follow-up mess
    ```bash
    INSTALL=~/.local/share/geminidock/pi-subagent
    mkdir -p "$INSTALL" ~/.local/bin ~/.pi/agent/extensions/gemini-dock \
-            ~/.pi/agent/skills/gemini ~/.pi/agent/subagents
+            ~/.pi/agent/skills/gemini ~/.pi/agent/skills/gemini-team ~/.pi/agent/subagents
    cp -R pi-subagent/. "$INSTALL/"
    ln -sf "$INSTALL/pi-gemini" ~/.local/bin/pi-gemini
    cp -R pi-subagent/extensions/. ~/.pi/agent/extensions/gemini-dock/
    cp pi-subagent/skills/gemini/SKILL.md ~/.pi/agent/skills/gemini/SKILL.md
+   cp -R pi-subagent/skills/gemini-team/. ~/.pi/agent/skills/gemini-team/
    cp pi-subagent/role/gemini.md ~/.pi/agent/subagents/gemini.md
    ```
    Restart pi, or `/reload` the extensions and skills.
