@@ -341,6 +341,10 @@ A few ground rules, so this stays safe:
   those, tell me rather than going to read it.
 - <file_rule>
 - If a step looks destructive or hard to undo, stop and tell me instead of doing it.
+- Your environment may lack a command, CLI or permission. If you cannot run something you
+  need, or you hit a hard blocker (missing permission, locked file, missing tool), stop and
+  report the exact command you need run and what output you need back, or the blocker
+  itself, in your result. The orchestrator can run it and send the result back.
 
 <instructions>
 ## How it is judged
