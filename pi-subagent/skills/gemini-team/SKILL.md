@@ -44,6 +44,9 @@ itself.
    project. Pass `paths` for what it may read.
 5. If pi has review skills, repo standards or other context the role should follow, paste the
    text into the prompt: Gemini does not see pi's skills or harness.
+6. When two roles can run at once, pass `background: true` on both and collect both follow-up
+   messages before routing the results. Keep the blocking call when the next step needs the
+   result immediately - the challenger grill and the executor both do.
 
 ### The four roles
 
@@ -65,8 +68,8 @@ Not every request needs all four roles. Decide per request:
 - **Direct** - an image, a draft, a one-shot artifact: send it to the executor and return the
   result.
 - **Standard** - a feature, a document, a plan: consultant, then challenger grill until
-  sign-off or five rounds, then executor, then challenger review and verifier in parallel,
-  then executor fixes what they found, then deliver.
+  sign-off or five rounds, then executor, then challenger review and verifier in parallel
+  (both with `background: true`), then executor fixes what they found, then deliver.
 - **Deep** - a high-stakes or complex design: the same loop with several consultant and
   challenger rounds; consult the user before the executor starts if the design still has open
   forks.

@@ -105,6 +105,11 @@ dispatching note if the probe window expires); progress updates stop at handoff 
 outcome arrives later as a follow-up message. Note that `background: true` avoids blocking the
 pi turn, not the 15-minute CLI timeout.
 
+- **Use `background: true`** when you can do other work while Gemini runs: several independent
+  calls, a long research task you do not need to answer now, or a result you will collect
+  later.
+- **Keep the default blocking call** when you need the result to answer the user, or when you
+  will read the diff right after an `edits: true` run.
 - **Workflow children must keep `background: false`**: their turn ends on return, dropping
   follow-ups or killing the background task on shutdown.
 - **Do not edit, test, or commit in the same working tree** while a `background: true` run
