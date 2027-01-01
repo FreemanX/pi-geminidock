@@ -1,5 +1,5 @@
 /**
- * GeminiDock extension for pi: the `gemini` tool and the `/gemini` command.
+ * GeminiDock extension for pi: the `gemini` tool, `/gemini` and `/gemini-team`.
  *
  * The tool spawns the `pi-gemini` CLI, which prints one JSON `Outcome` on stdout
  * (design section 3.2). The extension maps that outcome to the model-facing tool

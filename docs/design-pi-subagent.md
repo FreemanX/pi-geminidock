@@ -105,7 +105,7 @@ CLI. The CLI is called by the pi extension's tool. Nothing else duplicates that 
 | `gemini_core.py` | brief, dispatch, parse, classify, model, isolation | `pi-subagent/` |
 | `pi-gemini` | CLI wrapper; `run --json`, `isolate`, `status` | `pi-subagent/` |
 | `brief_template.md` | the brief text, single source | `pi-subagent/` |
-| `gemini-dock` extension | registers the `gemini` tool and `/gemini` | `pi-subagent/extensions/` |
+| `gemini-dock` extension | registers the `gemini` tool, `/gemini` and `/gemini-team` | `pi-subagent/extensions/` |
 | `gemini` skill | the discipline: when to use, when not, limits | `pi-subagent/skills/gemini/` (installed to `~/.pi/agent/skills/gemini/`) |
 | `gemini-team` skill | general orchestration skill: pi drives four Gemini roles; role prompts in `roles/` | `pi-subagent/skills/gemini-team/` (installed to `~/.pi/agent/skills/gemini-team/`) |
 | `gemini` role | gives a workflow child the tool | `<agentDir>/subagents/` |
