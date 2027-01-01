@@ -544,7 +544,7 @@ function parseFrontmatter(markdown) {
 function scenarioSkillFrontmatter() {
 	console.log("\n7. Skill YAML frontmatter validation:");
 	const geminiSkillPath = path.join(here, "..", "skills", "gemini", "SKILL.md");
-	const teamSkillPath = path.join(here, "..", "..", ".agents", "skills", "gemini-team", "SKILL.md");
+	const teamSkillPath = path.join(here, "..", "skills", "gemini-team", "SKILL.md");
 
 	const geminiRes = parseFrontmatter(fs.readFileSync(geminiSkillPath, "utf8"));
 	check("gemini SKILL.md frontmatter parses cleanly", geminiRes.ok === true, geminiRes.error ?? "");
@@ -555,6 +555,13 @@ function scenarioSkillFrontmatter() {
 	check("gemini-team SKILL.md frontmatter parses cleanly", teamRes.ok === true, teamRes.error ?? "");
 	check("gemini-team SKILL.md name is gemini-team", teamRes.fields?.name === "gemini-team", String(teamRes.fields?.name));
 	check("gemini-team SKILL.md has non-empty description", Boolean(teamRes.fields?.description?.trim()));
+
+	// The four role prompt files sit beside the team skill, one per role.
+	for (const role of ["consultant", "executor", "challenger", "verifier"]) {
+		const rolePath = path.join(here, "..", "skills", "gemini-team", "roles", `${role}.md`);
+		const text = fs.existsSync(rolePath) ? fs.readFileSync(rolePath, "utf8").trim() : "";
+		check(`gemini-team ships roles/${role}.md`, text.length > 0, rolePath);
+	}
 
 	// Finding 2 regression: unquoted colon-space in description fails; quoted form passes.
 	const unquotedBad = "---\nname: gemini\ndescription: Use when a task can run unattended (with edits: true).\n---\n";

@@ -7,6 +7,9 @@ generative work without any change to the workflow harness.
 - **Tool** `gemini` - one call in, one result out.
 - **Command** `/gemini` - send a task to Gemini by hand; loads the skill first.
 - **Skill** `gemini` - when to use the tool, when not, and its limits.
+- **Skill** `gemini-team` - the orchestration skill: the pi agent runs a request through a
+  team of Gemini roles (consultant, executor, challenger, verifier). The role prompts live in
+  `skills/gemini-team/roles/` and are forwarded to Gemini as part of the task.
 - **Role** `gemini` - gives a workflow child the tool.
 
 The design and the exact interfaces are in `docs/design-pi-subagent.md`.
@@ -22,6 +25,7 @@ install each target.
 | `~/.local/bin/pi-gemini` | A symlink into the installed copy. |
 | `~/.pi/agent/extensions/gemini-dock` | The extension that registers the `gemini` tool and `/gemini`. |
 | `~/.pi/agent/skills/gemini/SKILL.md` | The skill, in pi's own user skills directory. The main session and every workflow child discover it here. |
+| `~/.pi/agent/skills/gemini-team/` | The team skill and its four role prompt files (`roles/*.md`). Any pi session discovers it here. |
 | `~/.pi/agent/subagents/gemini.md` | The role for workflow children. |
 
 `~/.pi/agent` is `<agentDir>`; substitute your own when pi runs with `--agent-dir`.
@@ -37,8 +41,9 @@ ln -sf "$INSTALL/pi-gemini" ~/.local/bin/pi-gemini
 mkdir -p ~/.pi/agent/extensions/gemini-dock
 cp -R pi-subagent/extensions/. ~/.pi/agent/extensions/gemini-dock/
 
-mkdir -p ~/.pi/agent/skills/gemini ~/.pi/agent/subagents
+mkdir -p ~/.pi/agent/skills/gemini ~/.pi/agent/skills/gemini-team ~/.pi/agent/subagents
 cp pi-subagent/skills/gemini/SKILL.md ~/.pi/agent/skills/gemini/SKILL.md
+cp -R pi-subagent/skills/gemini-team/. ~/.pi/agent/skills/gemini-team/
 cp pi-subagent/role/gemini.md ~/.pi/agent/subagents/gemini.md
 ```
 
@@ -126,6 +131,19 @@ uptime passes 20 hours with no busy conversation. The pi tool turns the uptime r
 (`GEMINI_APP_MAX_UPTIME_SECS` is set high for its dispatches), so a pi call never quits the
 app just because it has been open for a long time. Slow-app recovery stays on. Set
 `GEMINI_APP_MAX_UPTIME_SECS` yourself to override.
+
+## Team skill
+
+`gemini-team` is a general-purpose orchestration skill for the pi agent, not tied to this
+repository. It tells pi how to run a request through up to four Gemini chats: a **consultant**
+(research, designs, plans), an **executor** (builds the deliverable), a **challenger** (grills
+plans and reviews deliverables) and a **verifier** (checks the deliverable against the
+specification). The skill also ships the four role prompts; pi reads the prompt for a role and
+sends it to Gemini as the start of the task, because Gemini has no system prompt and sees no
+skills of its own.
+
+Installed under `~/.pi/agent/skills/gemini-team/`, any pi session can use it. Nothing in the
+skill is repo-specific; it points roles at the user's own project and conventions.
 
 ## Context cost
 
