@@ -14,8 +14,8 @@ this skill.
 ## When this skill is loaded
 
 The user asked for the gemini-team workflow (often by invoking `/gemini-team`). This request
-is the team's work: do not do it yourself, and do not switch to another delegation such as
-`workflow_bg`. Read the role files and the `gemini` skill, then dispatch the first role.
+is the team's work: do not do the work yourself, and do not switch to another delegation tool
+or agent workflow. Read the role files and the gemini skill, then dispatch the first role.
 
 ## Purpose
 
