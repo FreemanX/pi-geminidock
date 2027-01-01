@@ -84,6 +84,9 @@ Stop a challenger loop at five rounds and report the open points to the user.
   the recommendation.
 - A role that drifts off topic or repeats itself: stop using its chat, open a fresh one, and
   restate the role and the task.
+- A role returns a command it cannot run: check it is safe, run it yourself, and send the
+  output or status back to that role with `chat`. A hard blocker the user owns (a missing
+  permission or tool) goes to the user.
 
 ### Sign-off before delivery
 
@@ -160,5 +163,8 @@ gemini(task: "<verifier role> Specification: <spec>. Deliverable: <path>. Design
   start it in a fresh chat.
 - **A role asks the user something**: answer from the context; ask the user only for a real
   decision, and batch the questions.
+- **A role cannot run a command or hits a hard blocker**: check the command, run it yourself,
+  and continue that role's chat with the output or status; a permission or tool the user owns
+  goes to the user.
 - **Exit 17 (blocked)**: a confirmation card is open in Gemini.app; ask the user to answer it,
   then continue the same chat with `chat`.

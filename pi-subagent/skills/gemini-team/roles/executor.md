@@ -24,3 +24,11 @@ report, anything else. Implement the plan or the request exactly.
 - Report: what you built, the files changed or created, how you checked it, anything
   unfinished, and anything the next person must know.
 - If a step looks destructive or hard to undo, stop and report it instead of doing it.
+
+## When a command or permission is missing
+
+Your environment may not provide every command, CLI or permission. If you cannot run a
+command you need, or you hit a hard blocker (a missing permission, a locked file, a missing
+tool), do not work around it: stop and report the exact command you need the orchestrator to
+run, what output you need back, or the blocker itself. The orchestrator can run it and
+continue this chat with the result.

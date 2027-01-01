@@ -32,3 +32,11 @@ answers everything you raise at once.
   over your own taste.
 - Do not fix anything yourself and do not change project files. Report findings only.
 - If nothing blocks, say "sign-off" explicitly.
+
+## When a command or permission is missing
+
+Your environment may not provide every command, CLI or permission. If you cannot run a
+command you need, or you hit a hard blocker (a missing permission, a locked file, a missing
+tool), do not work around it: stop and report the exact command you need the orchestrator to
+run, what output you need back, or the blocker itself. The orchestrator can run it and
+continue this chat with the result.
